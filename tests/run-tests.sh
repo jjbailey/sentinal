@@ -96,6 +96,23 @@ expire = 1D")
 timeout 5 "$BIN/sentinal" -f "$f" -D >/dev/null 2>&1
 check "dry run removes nothing" test -e "$T/exp/dryfile"
 
+# Directory type hints must preserve recursion, symlink rules, and emptiness.
+mkdir -p "$T/scan/other" "$T/scan/empty" "$T/scan/protected" "$T/outside"
+touch "$T/scan/keep" "$T/scan/match-top" "$T/scan/other/match-nested" \
+	"$T/scan/protected/keep" "$T/outside/match-outside"
+ln -s match-top "$T/scan/match-link"
+ln -s "$T/outside" "$T/scan/match-dirlink"
+ln -s missing "$T/scan/match-dangling"
+if "${CC:-cc}" -I. tests/test-findfile.c findfile.c sql.c namematch.c \
+	pcrecompile.c rmfile.c strlcpy.c -Wl,--wrap=readdir -pthread \
+	-lpcre2-8 -lsqlite3 -o "$T/test-findfile"; then
+	check "scan preserves matching, recursion, symlinks, and empty-directory rules" \
+		"$T/test-findfile" "$T/scan" 0
+	check "scan handles unknown directory entry types" "$T/test-findfile" "$T/scan" 1
+else
+	check "scan regression test builds" false
+fi
+
 # Empty-directory cleanup must match basenames, including in trees with no files.
 # A matching parent with an empty child is still nonempty during this scan.
 

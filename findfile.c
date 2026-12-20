@@ -53,8 +53,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 			return (0);
 		}
 
-		if(!drop_table(ti, db) || !create_table(ti, db) ||
-		   !journal_mode(ti, db) || !sync_commit(ti, db)) {
+		if(!drop_table(ti, db) || !create_table(ti, db)) {
 			closedir(dirp);
 			return (0);
 		}
@@ -108,11 +107,22 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	}
 
 	while((dp = readdir(dirp)) != NULL) {
+		bool    matched = false;
+
 		if(MY_DIR(dp->d_name) || MY_PARENT(dp->d_name))
 			continue;
 
 		/* Every entry makes this directory nonempty, even if skipped below. */
 		entries++;
+
+#ifdef _DIRENT_HAVE_D_TYPE
+		/* Reject known regular nonmatches before fetching their metadata. */
+		if(dp->d_type == DT_REG) {
+			if(!namematch(ti, dp->d_name))
+				continue;
+			matched = true;
+		}
+#endif
 
 		if(snprintf(fullpath, sizeof(fullpath),
 					"%s/%s", dir, dp->d_name) >= sizeof(fullpath)) {
@@ -148,7 +158,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 			continue;
 		}
 
-		if(!S_ISREG(st.st_mode) || !namematch(ti, dp->d_name))
+		if(!S_ISREG(st.st_mode) || (!matched && !namematch(ti, dp->d_name)))
 			continue;
 
 		sqlite3_reset(insert_file_stmt);
@@ -174,7 +184,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	 * we are interested only in empty directories
 	 */
 
-	if(entries == 0) {
+	if(ti->ti_rmdir && entries == 0) {
 		snprintf(stmtbuf, sizeof(stmtbuf), UPDATE_DIR_SQL, ti->ti_task);
 
 		if(sqlite3_prepare_v2(db, stmtbuf, -1, &update_dir_stmt, NULL) == SQLITE_OK) {

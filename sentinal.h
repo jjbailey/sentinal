@@ -200,7 +200,6 @@ bool    drop_table(struct thread_info *, sqlite3 *);
 bool    journal_mode(struct thread_info *, sqlite3 *);
 bool    sqlexec(struct thread_info *, sqlite3 *, char *, char *, ...);
 bool    sync_commit(struct thread_info *, sqlite3 *);
-uint32_t count_dirs(struct thread_info *, sqlite3 *);
 uint32_t count_files(struct thread_info *, sqlite3 *);
 void    process_dirs(struct thread_info *, sqlite3 *);
 

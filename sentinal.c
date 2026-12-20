@@ -83,6 +83,7 @@ int main(int argc, char *argv[])
 	int     i;
 	int     index = 0;
 	int     nsect;									/* number of sections found */
+	struct thread_info dbinfo = { .ti_section = "global" };
 	struct thread_info *ti;							/* thread settings */
 
 	myname = base(argv[0]);
@@ -205,6 +206,12 @@ int main(int argc, char *argv[])
 
 	if(strcmp(database, SQLMEMDB) != 0)
 		chmod(database, 0600);
+
+	/* Configure the shared connection once, before any worker starts. */
+	if(!journal_mode(&dbinfo, db) || !sync_commit(&dbinfo, db)) {
+		sqlite3_close(db);
+		exit(EXIT_FAILURE);
+	}
 
 	/* initialize thread locks */
 

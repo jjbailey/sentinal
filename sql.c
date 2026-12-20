@@ -31,8 +31,7 @@
 	"CREATE TABLE IF NOT EXISTS \"%s_file\" (db_dirid INT NOT NULL, db_file VARCHAR(255) NOT NULL, db_time BIGINT NOT NULL, db_size BIGINT NOT NULL);"
 #define SQL_INDEX_DIR_FMT	"CREATE INDEX IF NOT EXISTS \"idx_%s_dir\" ON \"%s_dir\" (db_id);"
 #define SQL_INDEX_FILE_FMT	"CREATE INDEX IF NOT EXISTS \"idx_%s_file\" ON \"%s_file\" (db_time);"
-#define SQL_COUNT_DIR_FMT	"SELECT COUNT(*) FROM \"%s_dir\" WHERE db_empty = 1;"
-#define SQL_COUNT_FILE_FMT	"SELECT COUNT(*) FROM \"%s_dir\", \"%s_file\" WHERE db_dirid = db_id;"
+#define SQL_COUNT_FILE_FMT	"SELECT COUNT(*) FROM \"%s_file\";"
 #define SQL_EMPTYDIRS_FMT	"SELECT db_dir FROM \"%s_dir\" WHERE db_empty = 1 ORDER BY db_dir DESC;"
 
 static bool execute_sql(const struct thread_info *ti, sqlite3 *db, const char *desc,
@@ -118,20 +117,14 @@ bool sync_commit(struct thread_info *ti, sqlite3 *db)
 	return (sqlexec(ti, db, "synchronous commit", "PRAGMA synchronous = NORMAL;"));
 }
 
-static uint32_t get_count(const struct thread_info *ti, sqlite3 *db, const char *sql_fmt,
-						  const char *arg1, const char *arg2)
+uint32_t count_files(struct thread_info *ti, sqlite3 *db)
 {
 	char    stmtbuf[BUFSIZ];						/* statement buffer */
 	int     rc;										/* return code */
 	sqlite3_stmt *pstmt = NULL;						/* prepared statement */
 	uint32_t count = 0;
 
-	// Format SQL using one or two arguments
-
-	if(arg2)
-		snprintf(stmtbuf, sizeof(stmtbuf), sql_fmt, arg1, arg2);
-	else
-		snprintf(stmtbuf, sizeof(stmtbuf), sql_fmt, arg1);
+	snprintf(stmtbuf, sizeof(stmtbuf), SQL_COUNT_FILE_FMT, ti->ti_task);
 
 	rc = sqlite3_prepare_v2(db, stmtbuf, -1, &pstmt, NULL);
 
@@ -148,16 +141,6 @@ static uint32_t get_count(const struct thread_info *ti, sqlite3 *db, const char 
 	return (count);
 }
 
-uint32_t count_dirs(struct thread_info *ti, sqlite3 *db)
-{
-	return (get_count(ti, db, SQL_COUNT_DIR_FMT, ti->ti_task, NULL));
-}
-
-uint32_t count_files(struct thread_info *ti, sqlite3 *db)
-{
-	return (get_count(ti, db, SQL_COUNT_FILE_FMT, ti->ti_task, ti->ti_task));
-}
-
 void process_dirs(struct thread_info *ti, sqlite3 *db)
 {
 	char    stmtbuf[BUFSIZ];						/* statement buffer */
@@ -166,9 +149,6 @@ void process_dirs(struct thread_info *ti, sqlite3 *db)
 	int     rc;										/* return code */
 	sqlite3_stmt *pstmt = NULL;						/* prepared statement */
 	uint32_t removed = 0;							/* directories removed */
-
-	if(count_dirs(ti, db) < 1)
-		return;
 
 	snprintf(stmtbuf, sizeof(stmtbuf), SQL_EMPTYDIRS_FMT, ti->ti_task);
 	rc = sqlite3_prepare_v2(db, stmtbuf, -1, &pstmt, NULL);
