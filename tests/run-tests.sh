@@ -106,6 +106,15 @@ mkdir -p "$T/dirs/mcp-root00/mcp-tppgrM" \
 	"$T/dirs/mcp-root00/unrelated/mcp-Ab1234" \
 	"$T/dirs/mcp-root00/mcp-parent/mcp-Abc123" \
 	"$T/dirs-dfs/mcp-tppgrM" "$T/dirs-dfs/vscode-typescript-zGIwEx"
+find "$T/dirs" -type d -exec touch -d '3 days ago' {} +
+mkdir "$T/dirs/mcp-root00/mcp-recent" "$T/dirs/mcp-root00/mcp-reused" \
+	"$T/dirs/mcp-root00/mcp-future"
+touch -d '3 days ago' "$T/dirs/mcp-root00/mcp-reused"
+touch "$T/dirs/mcp-root00/mcp-reused/scratch"
+rm "$T/dirs/mcp-root00/mcp-reused/scratch"
+touch -d 'tomorrow' "$T/dirs/mcp-root00/mcp-future"
+mkdir -p "$T/dirs-dfs-aged/mcp-tppgrM" "$T/dirs-dfs-aged/mcp-recent"
+touch -d '3 days ago' "$T/dirs-dfs-aged/mcp-tppgrM"
 f=$(ini dirs "[dirs]
 dirname = $T/dirs/mcp-root00
 pcrestr = ^mcp-\w{6}$
@@ -118,6 +127,15 @@ terse = false
 dirname = $T/dirs-dfs
 pcrestr = ^mcp-\w{6}$
 diskfree = 100
+rmdir = true
+subdirs = true
+terse = false
+
+[dfsaged]
+dirname = $T/dirs-dfs-aged
+pcrestr = ^mcp-\w{6}$
+diskfree = 100
+expire = 1D
 rmdir = true
 subdirs = true
 terse = false")
@@ -133,6 +151,11 @@ check "dfs rmdir dry run matches empty directory basenames" \
 	grep -Fxq "dfsdirs: rmdir $T/dirs-dfs/mcp-tppgrM" "$T/dirs-dry.log"
 check "dfs rmdir dry run excludes nonmatching directories" \
 	test "$(grep -c '^dfsdirs: rmdir ' "$T/dirs-dry.log")" -eq 1
+# diskfree plus expire starts both dfs and exp; each reports the old directory.
+check "combined dfs/exp rmdir dry run honors expire" \
+	test "$(grep -c '^dfsaged: rmdir ' "$T/dirs-dry.log")" -eq 2
+check "dfs rmdir dry run selects the old directory" \
+	grep -Fxq "dfsaged: rmdir $T/dirs-dfs-aged/mcp-tppgrM" "$T/dirs-dry.log"
 
 timeout 5 "$BIN/sentinal" -f "$f" >"$T/dirs-live.log" 2>&1
 check "rmdir removes matching empty directories" \
@@ -148,6 +171,20 @@ check "rmdir preserves nonmatches, nonempty parents, and managed root" \
 check "dfs rmdir removes only matching empty directories" \
 	test ! -e "$T/dirs-dfs/mcp-tppgrM" \
 	-a -d "$T/dirs-dfs/vscode-typescript-zGIwEx"
+check "rmdir preserves fresh, recently emptied, and future-dated directories" \
+	test -d "$T/dirs/mcp-root00/mcp-recent" \
+	-a -d "$T/dirs/mcp-root00/mcp-reused" \
+	-a -d "$T/dirs/mcp-root00/mcp-future"
+check "dfs rmdir honors expire during actual removal" \
+	test ! -e "$T/dirs-dfs-aged/mcp-tppgrM" \
+	-a -d "$T/dirs-dfs-aged/mcp-recent"
+
+# A directory modified after an old snapshot must survive the final removal check.
+if "${CC:-cc}" -I. tests/test-rmdir-age.c rmfile.c strlcpy.c -o "$T/test-rmdir-age"; then
+	check "rmdir rechecks age immediately before removal" "$T/test-rmdir-age" "$T/recheck"
+else
+	check "directory-age test builds" false
+fi
 
 # The dry-run limit counts eligible directories only and is not a SQL error.
 # Nonmatches sort first in the database query, before the matching names.
@@ -157,6 +194,9 @@ touch "$T/dirlimit/keep"
 for i in {1..12}; do
 	printf -v suffix '%06d' "$i"
 	mkdir "$T/dirlimit/mcp-$suffix" "$T/dirlimit/vscode-typescript-$suffix"
+	touch -d '3 days ago' "$T/dirlimit/mcp-$suffix"
+	printf -v recent 'zz%04d' "$i"
+	mkdir "$T/dirlimit/mcp-$recent"
 done
 f=$(ini dirlimit "[limited]
 dirname = $T/dirlimit

@@ -15,6 +15,7 @@
 
 #include <stdio.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <stdarg.h>
 #include <unistd.h>
 #include "sentinal.h"
@@ -182,9 +183,21 @@ void process_dirs(struct thread_info *ti, sqlite3 *db)
 	while((rc = sqlite3_step(pstmt)) == SQLITE_ROW) {
 		char   *db_dir = (char *)sqlite3_column_text(pstmt, 0);
 		char    filename[PATH_MAX];
+		struct stat st;
 
 		/* Match the basename, just as we do for files; never remove dirname. */
 		if(IS_NULL(db_dir) || !namematch(ti, base(db_dir)))
+			continue;
+
+		if(snprintf(filename, PATH_MAX, "%s/%s", ti->ti_dirname, db_dir) >= PATH_MAX) {
+			/* truncated name is wrong name */
+			fprintf(stderr, "%s: pathname truncated\n", ti->ti_section);
+			continue;
+		}
+
+		/* Use current mtime, including in dry runs, rather than scan-time age. */
+		if(lstat(filename, &st) == -1 || !S_ISDIR(st.st_mode) ||
+		   (ti->ti_expire && difftime(time(NULL), st.st_mtim.tv_sec) <= ti->ti_expire))
 			continue;
 
 		if(dryrun && ++drcount > 10) {
@@ -192,11 +205,6 @@ void process_dirs(struct thread_info *ti, sqlite3 *db)
 				fprintf(stderr, "%s: ...\n", ti->ti_section);
 
 			break;
-		}
-		if(snprintf(filename, PATH_MAX, "%s/%s", ti->ti_dirname, db_dir) >= PATH_MAX) {
-			/* truncated name is wrong name */
-			fprintf(stderr, "%s: pathname truncated\n", ti->ti_section);
-			continue;
 		}
 
 		if(rmfile(ti, filename, "rmdir"))

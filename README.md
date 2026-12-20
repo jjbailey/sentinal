@@ -912,8 +912,13 @@ To test a regular expression before using it, run `pcrefind` and `pcretest`
   `rotatesiz` bytes post-compression. If `rotatesiz` is unset or zero,
   the thread requires manual or cron-based log rotation.
 - sentinal removes empty directories within `dirname` whose basenames match
-  `pcrestr` when `rmdir` is true. Empty-directory cleanup is independent of
-  `expire`, `expiresiz`, `retmin`, and `retmax`; `dirname` itself is preserved.
+  `pcrestr` when `rmdir` is true. When `expire` is set, the directory's current
+  modification time must also be older than that interval. Creating or removing
+  entries updates directory mtime, giving newly created or recently emptied
+  scratch directories a grace period. Without `expire`, there is no age
+  requirement. This reduces races with directory users but does not guarantee
+  that an old empty directory is unused. Empty-directory cleanup is independent
+  of `expiresiz`, `retmin`, and `retmax`; `dirname` itself is preserved.
   To preserve a single directory, create a file in the directory
   with a file name that does not match `pcrestr`, for example,
   `.persist`.

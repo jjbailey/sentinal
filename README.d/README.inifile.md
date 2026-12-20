@@ -39,7 +39,9 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
     diskfree:  percent blocks free for unprivileged users; 0 = no monitor (off)
                default off
 
-    expire:    file retention, units = m, H, D, W, M, Y; 0 = no expiration (off)
+    expire:    file retention and minimum empty-directory age for rmdir,
+               based on modification time; units = m, H, D, W, M, Y
+               0 = no file expiration or directory age requirement (off)
                default unit = D
                default off
 
@@ -76,7 +78,8 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                default off
 
     rmdir:     remove empty subdirectories whose basenames match pcrestr;
-               true, false; independent of expire and retention limits
+               true, false; honors expire when set, using directory mtime
+               independent of expiresiz, retmin, and retmax
                default 0/false
 
     rotatesiz: wrk and slm threads: rotate size, units M = MiB,

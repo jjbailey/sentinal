@@ -26,10 +26,11 @@
  * each intermediate directory with O_NOFOLLOW so a symlink swapped into the
  * path cannot redirect a privileged unlink outside the managed tree. The
  * final component is removed with unlinkat() (AT_REMOVEDIR for a directory),
- * neither of which follows a terminal symlink. Returns 0 on success, -1 on
- * error with errno set.
+ * neither of which follows a terminal symlink. Recheck directory age using
+ * expire immediately before removal. Returns 0 on success, 1 for a directory
+ * that is too recent, or -1 on error with errno set.
  */
-static int safe_remove(const char *root, const char *obj)
+static int safe_remove(const char *root, const char *obj, time_t expire)
 {
 	char    relbuf[PATH_MAX];						/* obj relative to root */
 	char   *comp;									/* current path component */
@@ -98,6 +99,11 @@ static int safe_remove(const char *root, const char *obj)
 		return (-1);
 	}
 
+	if(S_ISDIR(st.st_mode) && expire && difftime(time(NULL), st.st_mtim.tv_sec) <= expire) {
+		close(dirfd);
+		return (1);
+	}
+
 	ret = unlinkat(dirfd, comp, S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0);
 	close(dirfd);
 	return (ret);
@@ -106,8 +112,15 @@ static int safe_remove(const char *root, const char *obj)
 bool rmfile(struct thread_info *ti, const char *obj, const char *remark)
 {
 	extern bool dryrun;
+	int     rc = 0;
 
-	if(!dryrun && safe_remove(ti->ti_dirname, obj) != 0) {
+	if(!dryrun)
+		rc = safe_remove(ti->ti_dirname, obj, ti->ti_expire);
+
+	if(rc > 0)										/* directory was recently modified */
+		return (false);
+
+	if(rc < 0) {
 		int     errnum = errno;
 
 		if(!ti->ti_terse)
