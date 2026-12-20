@@ -53,7 +53,8 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
     inofree:   percent inodes free for unprivileged users; 0 = no monitor (off)
                default off
 
-    pcrestr:   perl-compatible regex naming files to manage
+    pcrestr:   perl-compatible regex naming files to manage and,
+               with rmdir, empty directories to remove; matches basenames only
                valid perl-compatible regex, required for dfs and exp threads
 
     pipename:  named pipe/fifo fifo location
@@ -74,7 +75,8 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                expire time; 0 = none (off)
                default off
 
-    rmdir:     remove empty directories; true, false
+    rmdir:     remove empty subdirectories whose basenames match pcrestr;
+               true, false; independent of expire and retention limits
                default 0/false
 
     rotatesiz: wrk and slm threads: rotate size, units M = MiB,

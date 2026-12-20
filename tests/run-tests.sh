@@ -96,6 +96,92 @@ expire = 1D")
 timeout 5 "$BIN/sentinal" -f "$f" -D >/dev/null 2>&1
 check "dry run removes nothing" test -e "$T/exp/dryfile"
 
+# Empty-directory cleanup must match basenames, including in trees with no files.
+# A matching parent with an empty child is still nonempty during this scan.
+
+mkdir -p "$T/dirs/mcp-root00/mcp-tppgrM" \
+	"$T/dirs/mcp-root00/vscode-typescript-zGIwEx" \
+	"$T/dirs/mcp-root00/xmcp-tppgrM" \
+	"$T/dirs/mcp-root00/mcp-tppgrM-extra" \
+	"$T/dirs/mcp-root00/unrelated/mcp-Ab1234" \
+	"$T/dirs/mcp-root00/mcp-parent/mcp-Abc123" \
+	"$T/dirs-dfs/mcp-tppgrM" "$T/dirs-dfs/vscode-typescript-zGIwEx"
+f=$(ini dirs "[dirs]
+dirname = $T/dirs/mcp-root00
+pcrestr = ^mcp-\w{6}$
+expire = 1D
+rmdir = true
+subdirs = true
+terse = false
+
+[dfsdirs]
+dirname = $T/dirs-dfs
+pcrestr = ^mcp-\w{6}$
+diskfree = 100
+rmdir = true
+subdirs = true
+terse = false")
+timeout 5 "$BIN/sentinal" -f "$f" -D >"$T/dirs-dry.log" 2>&1
+check "rmdir dry run finds matching empty directories without files" \
+	grep -Fxq "dirs: rmdir $T/dirs/mcp-root00/mcp-tppgrM" "$T/dirs-dry.log"
+check "rmdir matches nested basenames" \
+	grep -Fxq "dirs: rmdir $T/dirs/mcp-root00/unrelated/mcp-Ab1234" "$T/dirs-dry.log"
+n=$(grep -c '^dirs: rmdir ' "$T/dirs-dry.log")
+check "rmdir dry run lists only the three matching empty directories" test "$n" -eq 3
+check "rmdir dry run preserves directories" test -d "$T/dirs/mcp-root00/mcp-tppgrM"
+check "dfs rmdir dry run matches empty directory basenames" \
+	grep -Fxq "dfsdirs: rmdir $T/dirs-dfs/mcp-tppgrM" "$T/dirs-dry.log"
+check "dfs rmdir dry run excludes nonmatching directories" \
+	test "$(grep -c '^dfsdirs: rmdir ' "$T/dirs-dry.log")" -eq 1
+
+timeout 5 "$BIN/sentinal" -f "$f" >"$T/dirs-live.log" 2>&1
+check "rmdir removes matching empty directories" \
+	test ! -e "$T/dirs/mcp-root00/mcp-tppgrM" \
+	-a ! -e "$T/dirs/mcp-root00/unrelated/mcp-Ab1234" \
+	-a ! -e "$T/dirs/mcp-root00/mcp-parent/mcp-Abc123"
+check "rmdir preserves nonmatches, nonempty parents, and managed root" \
+	test -d "$T/dirs/mcp-root00/vscode-typescript-zGIwEx" \
+	-a -d "$T/dirs/mcp-root00/xmcp-tppgrM" \
+	-a -d "$T/dirs/mcp-root00/mcp-tppgrM-extra" \
+	-a -d "$T/dirs/mcp-root00/mcp-parent" \
+	-a -d "$T/dirs/mcp-root00"
+check "dfs rmdir removes only matching empty directories" \
+	test ! -e "$T/dirs-dfs/mcp-tppgrM" \
+	-a -d "$T/dirs-dfs/vscode-typescript-zGIwEx"
+
+# The dry-run limit counts eligible directories only and is not a SQL error.
+# Nonmatches sort first in the database query, before the matching names.
+
+mkdir -p "$T/dirlimit"
+touch "$T/dirlimit/keep"
+for i in {1..12}; do
+	printf -v suffix '%06d' "$i"
+	mkdir "$T/dirlimit/mcp-$suffix" "$T/dirlimit/vscode-typescript-$suffix"
+done
+f=$(ini dirlimit "[limited]
+dirname = $T/dirlimit
+pcrestr = ^mcp-\w{6}$
+expire = 1D
+rmdir = true
+terse = false
+
+[quiet]
+dirname = $T/dirlimit
+pcrestr = ^mcp-\w{6}$
+expire = 1D
+rmdir = true
+terse = true")
+timeout 5 "$BIN/sentinal" -f "$f" -D >"$T/dirlimit.log" 2>&1
+n=$(grep -c "^limited: rmdir $T/dirlimit/mcp-" "$T/dirlimit.log")
+check "rmdir dry run limits matching directory reports to ten" test "$n" -eq 10
+check "rmdir dry run reports truncation" grep -Fxq 'limited: ...' "$T/dirlimit.log"
+check "rmdir dry-run cutoff produces no SQLite error" \
+	test "$(grep -c 'sqlite3_step:' "$T/dirlimit.log")" -eq 0
+check "terse rmdir dry run keeps the summary" \
+	grep -Fxq 'quiet: 10 empty directories removed' "$T/dirlimit.log"
+check "terse rmdir dry run suppresses individual reports and truncation" \
+	test "$(grep -Ec '^quiet: (rmdir |\.\.\.$)' "$T/dirlimit.log")" -eq 0
+
 # dfs thread must not rescan constantly when nothing can be removed
 # (diskfree = 100 is always "low"; nothing matches pcrestr)
 

@@ -18,6 +18,7 @@
 #include <stdarg.h>
 #include <unistd.h>
 #include "sentinal.h"
+#include "basename.h"
 
 #define RETRY_COUNT			3
 #define RETRY_DELAY_USEC	100000
@@ -179,30 +180,31 @@ void process_dirs(struct thread_info *ti, sqlite3 *db)
 	}
 
 	while((rc = sqlite3_step(pstmt)) == SQLITE_ROW) {
+		char   *db_dir = (char *)sqlite3_column_text(pstmt, 0);
+		char    filename[PATH_MAX];
+
+		/* Match the basename, just as we do for files; never remove dirname. */
+		if(IS_NULL(db_dir) || !namematch(ti, base(db_dir)))
+			continue;
+
 		if(dryrun && ++drcount > 10) {
 			if(!ti->ti_terse)
 				fprintf(stderr, "%s: ...\n", ti->ti_section);
 
 			break;
 		}
-
-		const char *db_dir = (const char *)sqlite3_column_text(pstmt, 0);
-
-		if(NOT_NULL(db_dir)) {
-			char    filename[PATH_MAX];
-
-			if(snprintf(filename, PATH_MAX, "%s/%s", ti->ti_dirname, db_dir) >= PATH_MAX) {
-				/* truncated name is wrong name */
-				fprintf(stderr, "%s: pathname truncated\n", ti->ti_section);
-				continue;
-			}
-
-			if(rmfile(ti, filename, "rmdir"))
-				removed++;
+		if(snprintf(filename, PATH_MAX, "%s/%s", ti->ti_dirname, db_dir) >= PATH_MAX) {
+			/* truncated name is wrong name */
+			fprintf(stderr, "%s: pathname truncated\n", ti->ti_section);
+			continue;
 		}
+
+		if(rmfile(ti, filename, "rmdir"))
+			removed++;
 	}
 
-	if(rc != SQLITE_DONE && rc != SQLITE_ERROR)
+	/* SQLITE_ROW is expected when the dry-run report limit stops the loop. */
+	if(rc != SQLITE_DONE && rc != SQLITE_ROW)
 		fprintf(stderr, "%s: sqlite3_step: %s\n", ti->ti_section, sqlite3_errmsg(db));
 
 	sqlite3_finalize(pstmt);

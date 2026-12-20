@@ -1,7 +1,7 @@
 /*
  * findfile.c
  * Check dir and possibly subdirs for files matching pcrestr (pcrecmp).
- * Return the number of files matching pcrestr.
+ * Return the number of directory entries, including nonmatching entries.
  *
  * Copyright (c) 2021-2026 jjb
  * All rights reserved.
@@ -38,7 +38,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	sqlite3_stmt *update_dir_stmt = NULL;
 	struct dirent *dp;
 	struct stat st;									/* file status */
-	uint32_t entries = 0;							/* file entries */
+	uint32_t entries = 0;							/* immediate directory entries */
 	uint32_t rowid = *nextid;						/* db_id, db_dirid */
 
 	if((dirp = opendir(dir)) == NULL)
@@ -111,6 +111,9 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 		if(MY_DIR(dp->d_name) || MY_PARENT(dp->d_name))
 			continue;
 
+		/* Every entry makes this directory nonempty, even if skipped below. */
+		entries++;
+
 		if(snprintf(fullpath, sizeof(fullpath),
 					"%s/%s", dir, dp->d_name) >= sizeof(fullpath)) {
 			fprintf(stderr, "%s: path too long: %s/%s\n", ti->ti_section, dir,
@@ -123,10 +126,8 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 			continue;
 
 		if(S_ISLNK(st.st_mode)) {
-			if(!ti->ti_symlinks) {					/* count this entry */
-				entries++;
+			if(!ti->ti_symlinks)
 				continue;
-			}
 
 			if(stat(fullpath, &st) == -1)
 				continue;
@@ -141,13 +142,11 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 		if(S_ISDIR(st.st_mode)) {					/* next db_dirid */
 			if(ti->ti_subdirs) {
 				(*nextid)++;
-				entries += findfile(ti, false, nextid, fullpath, db);
+				findfile(ti, false, nextid, fullpath, db);
 			}
 
 			continue;
 		}
-
-		entries++;
 
 		if(!S_ISREG(st.st_mode) || !namematch(ti, dp->d_name))
 			continue;

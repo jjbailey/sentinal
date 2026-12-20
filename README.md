@@ -784,7 +784,8 @@ is slightly stricter than "80% used" in `Use%`.
 ### pcrefind and pcretest
 
 sentinal matches `pcrestr` against the file **name** only (not the directory
-path) and does not anchor the pattern unless you do. Check a pattern before
+path). With `rmdir = true`, it also matches empty directory basenames.
+It does not anchor the pattern unless you do. Check a pattern before
 you rely on it:
 
 ```shell
@@ -910,8 +911,10 @@ To test a regular expression before using it, run `pcrefind` and `pcretest`
   is a compression program, log rotation occurs after sentinal writes
   `rotatesiz` bytes post-compression. If `rotatesiz` is unset or zero,
   the thread requires manual or cron-based log rotation.
-- sentinal removes empty directories within `dirname` when `rmdir` is
-  true. To preserve a single directory, create a file in the directory
+- sentinal removes empty directories within `dirname` whose basenames match
+  `pcrestr` when `rmdir` is true. Empty-directory cleanup is independent of
+  `expire`, `expiresiz`, `retmin`, and `retmax`; `dirname` itself is preserved.
+  To preserve a single directory, create a file in the directory
   with a file name that does not match `pcrestr`, for example,
   `.persist`.
 - sentinal does not descend into directories in other filesystems,
