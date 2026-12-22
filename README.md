@@ -137,7 +137,8 @@ running the same thread type match there, ignoring case.
 
 **\[section\]**
 
-- `command`: command to run, absolute path
+- `command`: command to run, absolute path; arguments are split on spaces,
+  and quoting is not supported
 - `dirname`: thread and postcmd working directory, absolute path, required
 - `dirlimit`: maximum total size of matching files in a directory,
   binary (KiB) or decimal (KB) units, 0 = no max (off)
@@ -145,7 +146,8 @@ running the same thread type match there, ignoring case.
 - `pipename`: named pipe/fifo file, full path or relative to dirname
 - `template`: output file name, date(1) sequences %F %Y %m %d %H %M %S %s
 - `pcrestr`: perl-compatible regex naming files to manage; matches anywhere
-  in the file name unless anchored with `^` or `$`
+  in the file name unless anchored with `^` or `$`; names starting with `.`
+  (hidden files) never match
 - `uid`: username or uid for command/postcmd, default = nobody
 - `gid`: groupname or gid for command/postcmd, default = nogroup
 - `rotatesiz`: size in binary or decimal units, 0 = no rotate
@@ -664,6 +666,10 @@ per INI file, since each INI file runs one sentinal process (and needs its own
 - Running sentinal as root is likely necessary when a single sentinal
   instance monitors several different applications.
 - When unspecified, the user and group IDs are set to `nobody` and `nogroup`.
+- A numeric `uid` or `gid` of 0 is treated as unspecified (`nobody`/`nogroup`);
+  to run `command` or `postcmd` as root, name it: `uid = root`.
+- When sentinal itself does not run as root, `uid` and `gid` are ignored and
+  `command` and `postcmd` run as the calling user.
 - The user running sentinal must be able to read `dirname` and remove files
   from it; `command` and `postcmd` run as `uid`/`gid` and must be able to write
   there.
@@ -882,6 +888,11 @@ Examples of on-demand log rotation:
 # pkill -HUP sentinal
 # kill -HUP $(cat /path/to/pidfile)
 ```
+
+`SIGHUP` rotates each `wrk` log and runs `postcmd` for each `slm` file,
+whatever its size. A `wrk` thread notices the signal when the next data
+arrives from its FIFO; an `slm` thread when its file next changes, or
+within 2 minutes. `SIGINT` and `SIGTERM` stop sentinal.
 
 ## Troubleshooting
 
