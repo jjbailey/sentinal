@@ -8,7 +8,7 @@
  * in the root directory of this source tree.
  */
 
-#define	VERSION_STRING	"2.3.2"
+#define	VERSION_STRING	"2.4.0"
 
 #ifndef _STDBOOL_H
 # include <stdbool.h>
