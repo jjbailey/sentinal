@@ -91,7 +91,7 @@ int readini(char *myname, char *inifile)
 		return (0);
 	}
 
-	p = my_inipath(inidata, "global", "database");		/* optional */
+	p = my_inipath(inidata, "global", "database");	/* optional */
 
 	if(IS_NULL(p) || strcmp(p, SQLMEMDB) == 0)
 		strlcpy(database, SQLMEMDB, PATH_MAX);

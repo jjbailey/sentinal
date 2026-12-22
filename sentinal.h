@@ -48,7 +48,7 @@
 
 #define	MAXFILES	128								/* max open files */
 
-#include <limits.h>								/* PATH_MAX, same in every file */
+#include <limits.h>									/* PATH_MAX, same in every file */
 
 #ifndef PATH_MAX
 # define	PATH_MAX	255
@@ -67,8 +67,8 @@
 
 #define	FIFOSIZ		(64 << 20)						/* 64MiB, better size for I/O */
 
-static inline bool notnull(const char *s)			/* a function: no -Waddress on arrays */
-{
+static inline bool notnull(const char *s)
+{													/* a function: no -Waddress on arrays */
 	return (s && *s);
 }
 
@@ -164,7 +164,7 @@ struct dropinfo {
 	char    di_home[PATH_MAX];						/* pw_dir, for $HOME */
 };
 
-extern bool dryrun;								/* dry run flag */
+extern bool dryrun;									/* dry run flag */
 
 bool    namematch(struct thread_info *, char *);
 bool    pcrecompile(struct thread_info *);

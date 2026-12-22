@@ -97,7 +97,8 @@ void   *slmthread(void *arg)
 				base_dev = stbuf.st_dev;
 				base_ino = stbuf.st_ino;
 
-				fprintf(stderr, "%s: %s not truncated or moved, next postcmd after %s more\n",
+				fprintf(stderr,
+						"%s: %s not truncated or moved, next postcmd after %s more\n",
 						ti->ti_section, filename, ti->ti_rotatestr);
 			}
 
