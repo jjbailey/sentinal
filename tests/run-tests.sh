@@ -153,6 +153,21 @@ f=$(slm sraw "/bin/true $(head -c 9000 /dev/zero | tr '\0' x)")
 "$BIN/sentinal" -f "$f" -v >/dev/null 2>&1
 check "postcmd longer than BUFSIZ in the INI is refused" test $? -ne 0
 
+# fatal signals keep their default action instead of the ignore handler
+
+f=$(ini fatalsig "[fs]
+dirname = $T/d
+pcrestr = ^nomatch
+expire = 1D")
+for sig in BUS FPE ILL ABRT; do
+	( ulimit -c 0; exec timeout 10 "$BIN/sentinal" -f "$f" -D ) >/dev/null 2>&1 &
+	pid=$!
+	sleep 1
+	pkill -"$sig" -P "$pid" sentinal
+	wait "$pid"
+	check "SIG$sig terminates sentinal" test $? -ne 124
+done
+
 # a trailing slash is dropped only from path keys
 
 f=$(ini slash "[slash]
