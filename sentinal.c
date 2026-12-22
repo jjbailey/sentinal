@@ -30,6 +30,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <unistd.h>
 #include "sentinal.h"
 #include "basename.h"
@@ -38,6 +39,7 @@
 static bool create_pid_file(char *);
 static void help(char *);
 static bool init_thread_database(struct thread_info *);
+static bool tablecollision(int);
 static struct thread_info *threadcopy(struct thread_info *, char *);
 static void threadwait(char *, pthread_t, bool *, char *, bool);
 
@@ -149,6 +151,9 @@ int main(int argc, char *argv[])
 		/* nothing to do or too many sections */
 		SLOWEXIT(EXIT_FAILURE);
 	}
+
+	if(tablecollision(nsect))						/* sections would share tables */
+		SLOWEXIT(EXIT_FAILURE);
 
 	if(debug || split || verbose) {
 		/* in order of precedence */
@@ -373,6 +378,47 @@ static bool create_pid_file(char *pidfile)
 static bool init_thread_database(struct thread_info *ti)
 {
 	return (create_table(ti, db) && create_index(ti, db));
+}
+
+static bool tablecollision(int nsect)
+{
+	/*
+	 * dfs and exp tables are named from the truncated thread name, so
+	 * sections that share it would drop and rebuild each other's tables;
+	 * SQLite table names ignore case
+	 */
+
+	char   *tnames[] = { _DFS_THR, _EXP_THR };
+	char    a[TASK_COMM_LEN];
+	char    b[TASK_COMM_LEN];
+	bool    found = false;
+	int     i;
+	int     j;
+	size_t  t;
+
+	for(t = 0; t < sizeof(tnames) / sizeof(tnames[0]); t++)
+		for(i = 0; i < nsect; i++) {
+			if(!threadtype(&tinfo[i], tnames[t]))
+				continue;
+
+			taskname(a, tinfo[i].ti_section, tnames[t]);
+
+			for(j = i + 1; j < nsect; j++) {
+				if(!threadtype(&tinfo[j], tnames[t]))
+					continue;
+
+				taskname(b, tinfo[j].ti_section, tnames[t]);
+
+				if(strcasecmp(a, b) == 0) {
+					fprintf(stderr,
+							"error: sections [%s] and [%s] would share SQLite table %s; rename one\n",
+							tinfo[i].ti_section, tinfo[j].ti_section, a);
+					found = true;
+				}
+			}
+		}
+
+	return (found);
 }
 
 static struct thread_info *threadcopy(struct thread_info *ti, char *tname)

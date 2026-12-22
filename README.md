@@ -125,7 +125,9 @@ definition. The database name can be `:memory:`, or a pathname of a disk file.
 Section names must be unique in the INI file. For valid SQLite table names,
 start them with a letter and use only alphanumeric or underscore characters.
 For untruncated thread names and split-section output, keep section names to
-11 characters or fewer.
+11 characters or fewer. `dfs` and `exp` threads also name their SQLite tables
+from the first 11 characters, so sentinal refuses to start if two sections
+running the same thread type match there, ignoring case.
 
 **\[global\]**
 

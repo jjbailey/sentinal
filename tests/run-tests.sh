@@ -139,6 +139,46 @@ f=$(slm sok /bin/true)
 timeout 3 "$BIN/sentinal" -f "$f" >/dev/null 2>&1
 check "slm truncates the log after postcmd succeeds" test "$(stat -c %s "$T/slm/sok.log")" -eq 0
 
+# sections whose dfs/exp thread names collide would share SQLite tables
+
+f=$(ini longsect "[abcdefghijkl1]
+dirname = $T/d
+pcrestr = ^a
+expire = 1D
+
+[abcdefghijkl2]
+dirname = $T/d
+pcrestr = ^b
+expire = 1D")
+"$BIN/sentinal" -f "$f" -v >"$T/longsect.log" 2>&1
+check "sections sharing 11 leading characters are refused" test $? -ne 0
+check "table collision error names both sections" \
+	grep -q 'sections \[abcdefghijkl1\] and \[abcdefghijkl2\] would share SQLite table' "$T/longsect.log"
+
+f=$(ini casesect "[Logs]
+dirname = $T/d
+pcrestr = ^a
+expire = 1D
+
+[logs]
+dirname = $T/d
+pcrestr = ^b
+expire = 1D")
+"$BIN/sentinal" -f "$f" -v >/dev/null 2>&1
+check "sections differing only in case are refused" test $? -ne 0
+
+f=$(ini mixsect "[abcdefghijkl1]
+dirname = $T/d
+pcrestr = ^a
+expire = 1D
+
+[abcdefghijkl2]
+dirname = $T/d
+pcrestr = ^b
+diskfree = 1")
+"$BIN/sentinal" -f "$f" -v >/dev/null 2>&1
+check "long sections with different thread types are accepted" test $? -eq 0
+
 # Directory type hints must preserve recursion, symlink rules, and emptiness.
 mkdir -p "$T/scan/other" "$T/scan/empty" "$T/scan/protected" "$T/outside"
 touch "$T/scan/keep" "$T/scan/match-top" "$T/scan/other/match-nested" \

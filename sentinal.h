@@ -170,6 +170,7 @@ char   *findmnt(char *, char *);
 char   *fullpath(const char *, const char *, char *);
 char   *logname(char *, char *);
 char   *threadname(struct thread_info *, char *);
+void    taskname(char *, const char *, const char *);
 gid_t   verifygid(const char *);
 int     droppriv(struct dropinfo *);
 int     openini(char *, char *, char *);
