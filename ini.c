@@ -112,7 +112,7 @@ static void split_data(ini_t *ini)
 		case '\t':
 		case ' ':
 			*p = '\0';
-			/* Fall through to skip whitespace/null */
+			/* fall through - skip whitespace/null */
 
 		case '\0':
 			p++;

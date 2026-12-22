@@ -35,7 +35,7 @@ static struct option long_options[] = {
 static bool opt_dirs = false;
 static bool opt_files = false;
 static bool opt_names = false;
-static bool opt_xdev = true;
+static bool opt_crossfs = true;
 
 int main(int argc, char *argv[])
 {
@@ -68,7 +68,7 @@ int main(int argc, char *argv[])
 			break;
 
 		case 'x':									/* don't descend into other filesystems */
-			opt_xdev = false;
+			opt_crossfs = false;
 			break;
 
 		case 'V':									/* print version */
@@ -176,7 +176,7 @@ uint32_t pcrefind(struct thread_info *ti, bool top, char *dir)
 			continue;
 
 		if(S_ISDIR(stbuf.st_mode)) {
-			if(stbuf.st_dev == ti->ti_dev || opt_xdev)
+			if(stbuf.st_dev == ti->ti_dev || opt_crossfs)
 				entries += pcrefind(ti, false, filename);
 
 			continue;

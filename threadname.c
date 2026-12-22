@@ -23,7 +23,6 @@ void taskname(char *task, const char *section, const char *tname)
 	char    delbuf[BUFSIZ];							/* delete string */
 	char   *p;
 	char    secbuf[BUFSIZ];							/* for copy of section */
-	size_t  strdel(char *, const char *, char *, size_t);
 
 	/* remove the thread_type if it's already in the name */
 	snprintf(delbuf, BUFSIZ, "_%s", tname);

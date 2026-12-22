@@ -73,7 +73,7 @@ void   *expthread(void *arg)
 
 	if(ti->ti_expire)
 		fprintf(stderr, "%s: monitor file: %s for expiration %s\n",
-				ti->ti_section, ti->ti_pcrestr, convexpire(ti->ti_expire, ebuf));
+				ti->ti_section, ti->ti_pcrestr, convexpire(ti->ti_expire, ebuf, sizeof(ebuf)));
 
 	if(ti->ti_retmin)
 		fprintf(stderr, "%s: monitor file: %s for retmin %u\n",

@@ -125,7 +125,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 #endif
 
 		if(snprintf(fullpath, sizeof(fullpath),
-					"%s/%s", dir, dp->d_name) >= sizeof(fullpath)) {
+					"%s/%s", dir, dp->d_name) >= (int)sizeof(fullpath)) {
 			fprintf(stderr, "%s: path too long: %s/%s\n", ti->ti_section, dir,
 					dp->d_name);
 
