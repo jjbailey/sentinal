@@ -161,7 +161,12 @@ void   *workthread(void *arg)
 			dup2(pipefd[0], STDIN_FILENO);			/* new stdin */
 			close(STDOUT_FILENO);
 
-			if(open(filename, O_WRONLY | O_CREAT, 0644) == -1) {
+			/*
+			 * O_NOFOLLOW: the directory is writable by the configured uid
+			 * O_APPEND: a same-second rotation reuses the name; keep both
+			 */
+
+			if(open(filename, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0644) == -1) {
 				/* shouldn't happen */
 
 				childerr(ti->ti_section, "can't create", filename);
@@ -208,7 +213,14 @@ void   *workthread(void *arg)
 			ti->ti_sig = 0;							/* reset */
 
 			for(;;) {
-				if((n = read(logfd, pipebuf, PIPEBUFSIZ)) <= 0)
+				if((n = read(logfd, pipebuf, PIPEBUFSIZ)) == -1 && errno == EINTR)
+					continue;
+
+				if(n == -1)
+					fprintf(stderr, "%s: read %s: %s\n", ti->ti_section,
+							base(ti->ti_pipename), strerror(errno));
+
+				if(n <= 0)
 					break;
 
 				if(pipewrite(ti, pipebuf, n) == false)
@@ -234,7 +246,10 @@ void   *workthread(void *arg)
 			}
 
 			close(ti->ti_wfd);
-			waitpid(ti->ti_pid, &status, 0);
+
+			while(waitpid(ti->ti_pid, &status, 0) == -1 && errno == EINTR)
+				continue;
+
 			ti->ti_wfd = EOF;						/* done with this file */
 
 			/* if file is empty, write failed, e.g. */
@@ -307,7 +322,7 @@ static int fifoopen(struct thread_info *ti)
 	bool    pflag = false;
 	struct stat stbuf;								/* file status */
 
-	/* create a FIFO. note: this permits symlinks to FIFOs */
+	/* create a FIFO; lstat and O_NOFOLLOW below refuse symlinks */
 
 	if(lstat(ti->ti_pipename, &stbuf) == 0) {		/* found something */
 		if(!S_ISFIFO(stbuf.st_mode)) {

@@ -175,8 +175,9 @@ int postcmd(struct thread_info *ti, char *filename)
 		_exit(EXIT_FAILURE);
 
 	default:
-		if(waitpid(pid, &status, 0) == -1)
-			return (-1);
+		while(waitpid(pid, &status, 0) == -1)
+			if(errno != EINTR)
+				return (-1);
 
 		if(ti->ti_truncate && NOT_NULL(filename) && NOT_NULL(ti->ti_task)) {
 			/* slm only */

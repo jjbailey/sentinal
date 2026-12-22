@@ -60,6 +60,9 @@ static bool execute_sql(const struct thread_info *ti, sqlite3 *db, const char *d
 		return (false);
 	}
 
+	fprintf(stderr, "%s: sqlite3_exec (%s): still busy after %d tries: %s\n",
+			ti->ti_section, desc, RETRY_COUNT, sqlite3_errmsg(db));
+
 	return (false);
 }
 
@@ -197,8 +200,10 @@ void process_dirs(struct thread_info *ti, sqlite3 *db)
 	sqlite3_finalize(pstmt);
 
 	if(removed > 0)
-		fprintf(stderr, "%s: %u empty %s removed\n", ti->ti_section,
-				removed, removed == 1 ? "directory" : "directories");
+		fprintf(stderr, "%s: %s%u empty %s %s\n", ti->ti_section,
+				dryrun ? "dry run: " : "", removed,
+				removed == 1 ? "directory" : "directories",
+				dryrun ? "would be removed" : "removed");
 }
 
 /* vim: set tabstop=4 shiftwidth=4 noexpandtab: */

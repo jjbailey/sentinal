@@ -82,6 +82,13 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 		*relpath = '\0';
 	} else {
 		size_t  prefix_len = strlen(ti->ti_dirname);
+
+		if(strncmp(dir, ti->ti_dirname, prefix_len) != 0 || dir[prefix_len] != '/') {
+			fprintf(stderr, "%s: %s is outside %s\n", ti->ti_section, dir,
+					ti->ti_dirname);
+			goto cleanup;
+		}
+
 		snprintf(relpath, sizeof(relpath), "%s", dir + prefix_len + 1);
 	}
 

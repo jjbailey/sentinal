@@ -217,7 +217,14 @@ static void pipeopen(int i)
 		return;
 	}
 
-	newfd = open(pipelist[i].pi_pipename, O_RDONLY | O_NONBLOCK);
+	/* O_NOFOLLOW and fstat: a symlink or file swapped in after lstat */
+
+	newfd = open(pipelist[i].pi_pipename, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+
+	if(newfd != -1 && (fstat(newfd, &st) == -1 || !S_ISFIFO(st.st_mode))) {
+		close(newfd);
+		newfd = -1;
+	}
 
 	if(newfd == -1) {
 		/* keep the existing reader if a replacement open fails */

@@ -353,7 +353,7 @@ static bool create_pid_file(char *pidfile)
 	if(pidfp != NULL)
 		return (false);
 
-	if((fd = open(pidfile, O_RDWR | O_CREAT, 0640)) != -1) {
+	if((fd = open(pidfile, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0640)) != -1) {
 		if(lockf(fd, F_TLOCK, (off_t) 0) == -1) {	/* non-blocking: already running */
 			close(fd);
 			return (false);
@@ -377,7 +377,15 @@ static bool create_pid_file(char *pidfile)
 
 static bool init_thread_database(struct thread_info *ti)
 {
-	return (create_table(ti, db) && create_index(ti, db));
+	/* earlier threads may be mid-transaction */
+
+	bool    rc;
+
+	pthread_mutex_lock(&dblock);
+	rc = create_table(ti, db) && create_index(ti, db);
+	pthread_mutex_unlock(&dblock);
+
+	return (rc);
 }
 
 static bool tablecollision(int nsect)

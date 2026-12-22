@@ -367,7 +367,7 @@ check "rmdir dry run reports truncation" grep -Fxq 'limited: ...' "$T/dirlimit.l
 check "rmdir dry-run cutoff produces no SQLite error" \
 	test "$(grep -c 'sqlite3_step:' "$T/dirlimit.log")" -eq 0
 check "terse rmdir dry run keeps the summary" \
-	grep -Fxq 'quiet: 10 empty directories removed' "$T/dirlimit.log"
+	grep -Fxq 'quiet: dry run: 10 empty directories would be removed' "$T/dirlimit.log"
 check "terse rmdir dry run suppresses individual reports and truncation" \
 	test "$(grep -Ec '^quiet: (rmdir |\.\.\.$)' "$T/dirlimit.log")" -eq 0
 
