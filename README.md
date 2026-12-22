@@ -159,7 +159,8 @@ For untruncated thread names and split-section output, keep section names to
 - `symlinks`: option to follow symlinks to files (false)
 - `postcmd`: command to run after log closes or rotates;
   tokens: `%file`, `%host`, `%path`, `%sect`
-- `truncate`: option to truncate slm-managed files (false)
+- `truncate`: option to truncate slm-managed files after `postcmd` exits 0
+  (false); never in a dry run
 
 Flags (`subdirs`, `terse`, `rmdir`, `symlinks`, `truncate`) accept `true` or `1`
 for on; anything else is off.
@@ -459,6 +460,12 @@ retmin    = 3
 sentinal, using inotify, can monitor and process logs when they reach
 a specified size. A sentinal section for SLM must **not** set
 `command`. The keys `template`, `postcmd`, and `rotatesiz` must be set.
+
+`postcmd` should move the file (as logrotate does), or set `truncate` so
+sentinal empties it after `postcmd` exits 0. If the file is left in place
+and still over `rotatesiz`, sentinal logs a notice and runs `postcmd` again
+only after the file grows by another `rotatesiz`. A failed `postcmd` is
+retried after 5 seconds and the file is not truncated.
 
 ```mermaid
 flowchart TB

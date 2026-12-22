@@ -96,6 +96,49 @@ expire = 1D")
 timeout 5 "$BIN/sentinal" -f "$f" -D >/dev/null 2>&1
 check "dry run removes nothing" test -e "$T/exp/dryfile"
 
+# slm: dry run and failed postcmd never truncate, an untouched file is
+# post-processed once per rotatesiz of growth rather than on every write
+
+slm() {		# slm name postcmd [truncate] -- slm INI for $T/slm/name.log
+	ini "slm-$1" "[$1]
+dirname = $T/slm
+template = $1.log
+postcmd = $2
+rotatesiz = 1K
+truncate = ${3:-true}"
+}
+
+grow() {	# grow file -- append to an slm log after the thread starts
+	sleep 2
+	for i in 1 2 3 4 5; do printf 'more\n' >> "$1"; sleep 0.3; done
+}
+
+mkdir -p "$T/slm"
+head -c 2048 /dev/zero > "$T/slm/sdry.log"
+f=$(slm sdry "/bin/echo hi")
+grow "$T/slm/sdry.log" &
+timeout 5 "$BIN/sentinal" -f "$f" -D >/dev/null 2>&1
+wait
+check "slm dry run does not truncate" test "$(stat -c %s "$T/slm/sdry.log")" -eq 2073
+
+head -c 2048 /dev/zero > "$T/slm/sgrow.log"
+f=$(slm sgrow /bin/true false)
+grow "$T/slm/sgrow.log" &
+timeout 5 "$BIN/sentinal" -f "$f" >"$T/slm-grow.log" 2>&1
+wait
+check "slm runs postcmd once while an untouched file grows by less than rotatesiz" \
+	test "$(grep -c '^sgrow: /bin/true' "$T/slm-grow.log")" -eq 1
+
+head -c 2048 /dev/zero > "$T/slm/sfail.log"
+f=$(slm sfail /bin/false)
+timeout 3 "$BIN/sentinal" -f "$f" >/dev/null 2>&1
+check "slm keeps the log when postcmd fails" test "$(stat -c %s "$T/slm/sfail.log")" -eq 2048
+
+head -c 2048 /dev/zero > "$T/slm/sok.log"
+f=$(slm sok /bin/true)
+timeout 3 "$BIN/sentinal" -f "$f" >/dev/null 2>&1
+check "slm truncates the log after postcmd succeeds" test "$(stat -c %s "$T/slm/sok.log")" -eq 0
+
 # Directory type hints must preserve recursion, symlink rules, and emptiness.
 mkdir -p "$T/scan/other" "$T/scan/empty" "$T/scan/protected" "$T/outside"
 touch "$T/scan/keep" "$T/scan/match-top" "$T/scan/other/match-nested" \

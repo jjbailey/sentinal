@@ -175,10 +175,18 @@ int postcmd(struct thread_info *ti, char *filename)
 			tasklen = strlen(ti->ti_task);
 
 			if(tasklen >= strlen(_SLM_THR) &&
-			   strcmp(ti->ti_task + tasklen - strlen(_SLM_THR), _SLM_THR) == 0)
-				if(truncate(filename, (off_t) 0) == -1)
+			   strcmp(ti->ti_task + tasklen - strlen(_SLM_THR), _SLM_THR) == 0) {
+				if(dryrun)
+					fprintf(stderr, "%s: dry run: not truncating %s\n",
+							ti->ti_section, filename);
+				else if(!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+					/* keep the log if post-processing failed */
+					fprintf(stderr, "%s: postcmd failed, not truncating %s\n",
+							ti->ti_section, filename);
+				else if(truncate(filename, (off_t) 0) == -1)
 					fprintf(stderr, "%s: truncate failed: %s: %s\n",
 							ti->ti_section, filename, strerror(errno));
+			}
 		}
 
 		return (WIFEXITED(status) ? WEXITSTATUS(status) : -1);
