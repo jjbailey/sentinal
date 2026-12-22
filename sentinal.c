@@ -50,7 +50,7 @@ char    database[PATH_MAX];							/* database file name */
 char   *pidfile;									/* sentinal pid */
 char   *sections[MAXSECT];							/* section names */
 ini_t  *inidata;									/* loaded ini data */
-int     dryrun = false;								/* dry run flag */
+bool    dryrun = false;								/* dry run flag */
 pthread_mutex_t dblock;								/* sqlite lock */
 sqlite3 *db;										/* db handle */
 struct thread_info tinfo[MAXSECT];					/* our threads */
@@ -59,7 +59,7 @@ struct utsname utsbuf;								/* for host info */
 static struct option long_options[] = {
 	{ "ini-file", required_argument, NULL, 'f' },
 	{ "debug", no_argument, &debug, 'd' },
-	{ "dry-run", no_argument, &dryrun, 'D' },
+	{ "dry-run", no_argument, NULL, 'D' },
 	{ "split", no_argument, &split, 's' },
 	{ "verbose", no_argument, &verbose, 'v' },
 	{ "version", no_argument, NULL, 'V' },
@@ -140,7 +140,6 @@ int main(int argc, char *argv[])
 	/* convert long_options flags to bool */
 
 	debug = debug ? true : false;
-	dryrun = dryrun ? true : false;
 	split = split ? true : false;
 	verbose = verbose ? true : false;
 

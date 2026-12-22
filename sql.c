@@ -144,7 +144,6 @@ uint32_t count_files(struct thread_info *ti, sqlite3 *db)
 void process_dirs(struct thread_info *ti, sqlite3 *db)
 {
 	char    stmtbuf[BUFSIZ];						/* statement buffer */
-	extern bool dryrun;								/* dry run flag */
 	int     drcount = 0;							/* dry run count */
 	int     rc;										/* return code */
 	sqlite3_stmt *pstmt = NULL;						/* prepared statement */

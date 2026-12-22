@@ -111,7 +111,6 @@ static int safe_remove(const char *root, const char *obj, time_t expire)
 
 bool rmfile(struct thread_info *ti, const char *obj, const char *remark)
 {
-	extern bool dryrun;
 	int     rc = 0;
 
 	if(!dryrun)

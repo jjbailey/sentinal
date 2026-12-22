@@ -156,6 +156,8 @@ struct dropinfo {
 	char    di_home[PATH_MAX];						/* pw_dir, for $HOME */
 };
 
+extern bool dryrun;								/* dry run flag */
+
 bool    namematch(struct thread_info *, char *);
 bool    pcrecompile(struct thread_info *);
 bool    pcrematch(struct thread_info *, char *);

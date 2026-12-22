@@ -104,7 +104,6 @@ int postcmd(struct thread_info *ti, char *filename)
 {
 	char    cmdbuf[BUFSIZ];							/* command var */
 	struct dropinfo di;								/* prepared privilege drop */
-	extern bool dryrun;								/* dry run flag */
 	int     i;
 	int     status;									/* postcmd child exit */
 	pid_t   pid;									/* postcmd pid */
