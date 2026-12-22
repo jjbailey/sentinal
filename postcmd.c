@@ -65,7 +65,7 @@ static bool shellquote(char *dst, size_t dstsize, size_t *dstlen, const char *sr
 	return (appendstr(dst, dstsize, dstlen, "'"));
 }
 
-static void expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
+static bool expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
 						  size_t cmdsize)
 {
 	const char *src = ti->ti_postcmd;
@@ -76,28 +76,30 @@ static void expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
 	while(src && *src) {
 		if(strncmp(src, _HOST_TOK, strlen(_HOST_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, utsbuf.nodename))
-				break;
+				return (false);
 			src += strlen(_HOST_TOK);
 		} else if(strncmp(src, _PATH_TOK, strlen(_PATH_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, ti->ti_dirname))
-				break;
+				return (false);
 			src += strlen(_PATH_TOK);
 		} else if(strncmp(src, _FILE_TOK, strlen(_FILE_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, filename))
-				break;
+				return (false);
 			src += strlen(_FILE_TOK);
 		} else if(strncmp(src, _SECT_TOK, strlen(_SECT_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, ti->ti_section))
-				break;
+				return (false);
 			src += strlen(_SECT_TOK);
 		} else {
 			if(dstlen >= cmdsize - 1)
-				break;
+				return (false);
 
 			cmd[dstlen++] = *src++;
 			cmd[dstlen] = '\0';
 		}
 	}
+
+	return (true);
 }
 
 int postcmd(struct thread_info *ti, char *filename)
@@ -111,6 +113,15 @@ int postcmd(struct thread_info *ti, char *filename)
 
 	if(IS_NULL(ti->ti_postcmd)) {
 		/* should not be here */
+		return (-1);
+	}
+
+	/* postcmd tokens -- values are single-quoted to prevent shell injection */
+
+	if(!expandpostcmd(ti, filename, cmdbuf, BUFSIZ)) {
+		/* never run a truncated command */
+		fprintf(stderr, "%s: postcmd longer than %d bytes after expansion, not run\n",
+				ti->ti_section, BUFSIZ - 1);
 		return (-1);
 	}
 
@@ -135,10 +146,6 @@ int postcmd(struct thread_info *ti, char *filename)
 			fprintf(stderr, "%s: can't cd to %s\n", ti->ti_section, ti->ti_dirname);
 			exit(EXIT_FAILURE);
 		}
-
-		/* postcmd tokens -- values are single-quoted to prevent shell injection */
-
-		expandpostcmd(ti, filename, cmdbuf, BUFSIZ);
 
 		fprintf(stderr, "%s: %s\n", ti->ti_section, cmdbuf);
 		fflush(stderr);

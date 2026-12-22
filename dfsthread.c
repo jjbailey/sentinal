@@ -83,7 +83,12 @@ void   *dfsthread(void *arg)
 
 	pthread_setname_np(pthread_self(), ti->ti_task);
 
-	findmnt(ti->ti_dirname, ti->ti_mountdir);		/* actual mountpoint */
+	if(findmnt(ti->ti_dirname, ti->ti_mountdir) == NULL) {	/* actual mountpoint */
+		/* statvfs on any path reports its filesystem */
+		fprintf(stderr, "%s: can't find mountpoint, using %s\n", ti->ti_section,
+				ti->ti_dirname);
+		strlcpy(ti->ti_mountdir, ti->ti_dirname, PATH_MAX);
+	}
 	memset(&svbuf, '\0', sizeof(svbuf));
 
 	if(statvfs(ti->ti_mountdir, &svbuf) == -1) {

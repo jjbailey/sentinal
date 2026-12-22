@@ -156,7 +156,7 @@ int readini(char *myname, char *inifile)
 			return (0);
 		}
 
-		ti->ti_mountdir = malloc(PATH_MAX);			/* for findmnt() */
+		ti->ti_mountdir = calloc(1, PATH_MAX);		/* for findmnt() */
 
 		if(ti->ti_mountdir == NULL) {
 			fprintf(stderr, "%s: malloc failed\n", ti->ti_section);
@@ -286,8 +286,11 @@ int readini(char *myname, char *inifile)
 		memset(ti->ti_postcmd, '\0', BUFSIZ);
 		p = my_ini(inidata, ti->ti_section, "postcmd");
 
-		if(NOT_NULL(p))
-			strlcpy(ti->ti_postcmd, p, BUFSIZ);
+		if(NOT_NULL(p) && strlcpy(ti->ti_postcmd, p, BUFSIZ) >= BUFSIZ) {
+			fprintf(stderr, "%s: postcmd longer than %d bytes\n", ti->ti_section,
+					BUFSIZ - 1);
+			return (0);
+		}
 	}
 
 	return (nsect);

@@ -139,6 +139,20 @@ f=$(slm sok /bin/true)
 timeout 3 "$BIN/sentinal" -f "$f" >/dev/null 2>&1
 check "slm truncates the log after postcmd succeeds" test "$(stat -c %s "$T/slm/sok.log")" -eq 0
 
+# postcmd too long is refused, never run truncated
+
+head -c 2048 /dev/zero > "$T/slm/slong.log"
+f=$(slm slong "/bin/true $(printf '%%path %.0s' $(seq 1300))")
+timeout 3 "$BIN/sentinal" -f "$f" >"$T/slm-long.log" 2>&1
+check "postcmd too long after expansion is not run" \
+	grep -q '^slong: postcmd longer than .* after expansion, not run$' "$T/slm-long.log"
+check "postcmd too long after expansion keeps the log" \
+	test "$(stat -c %s "$T/slm/slong.log")" -eq 2048
+
+f=$(slm sraw "/bin/true $(head -c 9000 /dev/zero | tr '\0' x)")
+"$BIN/sentinal" -f "$f" -v >/dev/null 2>&1
+check "postcmd longer than BUFSIZ in the INI is refused" test $? -ne 0
+
 # sections whose dfs/exp thread names collide would share SQLite tables
 
 f=$(ini longsect "[abcdefghijkl1]
@@ -278,6 +292,13 @@ check "rmdir preserves fresh, recently emptied, and future-dated directories" \
 check "dfs rmdir honors expire during actual removal" \
 	test ! -e "$T/dirs-dfs-aged/mcp-tppgrM" \
 	-a -d "$T/dirs-dfs-aged/mcp-recent"
+
+# findmnt must not leave an uninitialized mountpoint for statvfs.
+if "${CC:-cc}" -I. tests/test-findmnt.c findmnt.c -o "$T/test-findmnt"; then
+	check "findmnt clears the mountpoint when the directory is missing" "$T/test-findmnt" "$T"
+else
+	check "findmnt test builds" false
+fi
 
 # A directory modified after an old snapshot must survive the final removal check.
 if "${CC:-cc}" -I. tests/test-rmdir-age.c rmfile.c strlcpy.c -o "$T/test-rmdir-age"; then
