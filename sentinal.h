@@ -68,6 +68,7 @@
 #define	NOT_NULL(s)	((s) && *(s))
 #define	IS_NULL(s)	!((s) && *(s))
 #define	SLOWEXIT(code)		{ sleep(5); exit(code); }
+#define	CHILDEXIT(code)		{ sleep(5); _exit(code); }	/* forked child */
 
 /* alternatives to often-used strcmp() */
 
@@ -173,6 +174,7 @@ char   *threadname(struct thread_info *, char *);
 void    taskname(char *, const char *, const char *);
 gid_t   verifygid(const char *);
 int     droppriv(struct dropinfo *);
+void    childerr(const char *, const char *, const char *);
 int     openini(char *, char *, char *);
 int     parentsigcheck(sig_atomic_t *);
 int     postcmd(struct thread_info *, char *);

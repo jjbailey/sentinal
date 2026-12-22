@@ -12,6 +12,7 @@
 #include <sys/types.h>
 #include <grp.h>
 #include <pwd.h>
+#include <string.h>
 #include <unistd.h>
 #include "sentinal.h"
 
@@ -64,6 +65,37 @@ int droppriv(struct dropinfo *di)
 		return (-1);
 
 	return (0);
+}
+
+/*
+ * report an error from a forked child of this multithreaded process:
+ * "<section>: <msg>[ <arg>]\n" in one write(2), no stdio or malloc
+ */
+void childerr(const char *section, const char *msg, const char *arg)
+{
+	char    buf[PATH_MAX + 512];
+	size_t  len = 0;
+	const char *parts[] = { section, ": ", msg, arg ? " " : NULL, arg, "\n" };
+	size_t  i;
+	size_t  n;
+
+	for(i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+		if(parts[i] == NULL)
+			continue;
+
+		n = strlen(parts[i]);
+
+		if(n > sizeof(buf) - 1 - len)
+			n = sizeof(buf) - 1 - len;
+
+		memcpy(buf + len, parts[i], n);
+		len += n;
+	}
+
+	if(len && buf[len - 1] != '\n')
+		buf[len - 1] = '\n';						/* truncated: still end the line */
+
+	(void)!write(STDERR_FILENO, buf, len);
 }
 
 /* vim: set tabstop=4 shiftwidth=4 noexpandtab: */

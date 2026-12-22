@@ -130,6 +130,9 @@ int postcmd(struct thread_info *ti, char *filename)
 		return (-1);
 	}
 
+	fprintf(stderr, "%s: %s\n", ti->ti_section, cmdbuf);
+	fflush(stderr);
+
 	switch (pid = fork()) {
 
 	case -1:
@@ -137,21 +140,20 @@ int postcmd(struct thread_info *ti, char *filename)
 		return (-1);
 
 	case 0:
+		/* child of a multithreaded process: no stdio, _exit() only */
+
 		if(droppriv(&di) == -1) {
-			fprintf(stderr, "%s: can't drop privileges\n", ti->ti_section);
-			exit(EXIT_FAILURE);
+			childerr(ti->ti_section, "can't drop privileges", NULL);
+			_exit(EXIT_FAILURE);
 		}
 
 		if(chdir(ti->ti_dirname) == -1) {
-			fprintf(stderr, "%s: can't cd to %s\n", ti->ti_section, ti->ti_dirname);
-			exit(EXIT_FAILURE);
+			childerr(ti->ti_section, "can't cd to", ti->ti_dirname);
+			_exit(EXIT_FAILURE);
 		}
 
-		fprintf(stderr, "%s: %s\n", ti->ti_section, cmdbuf);
-		fflush(stderr);
-
 		if(dryrun)
-			exit(EXIT_SUCCESS);
+			_exit(EXIT_SUCCESS);
 
 		/* close parent's and unused fds */
 
@@ -169,7 +171,8 @@ int postcmd(struct thread_info *ti, char *filename)
 		umask(umask(0) | 022);						/* don't set less restrictive */
 		nice(1);
 		execl(BASH, "bash", "--noprofile", "--norc", "-c", cmdbuf, NULL);
-		exit(EXIT_FAILURE);
+		childerr(ti->ti_section, "can't exec", BASH);
+		_exit(EXIT_FAILURE);
 
 	default:
 		if(waitpid(pid, &status, 0) == -1)
