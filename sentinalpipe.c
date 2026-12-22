@@ -55,6 +55,7 @@ int main(int argc, char *argv[])
 	char    inifile[PATH_MAX];						/* ini file name */
 	char    inipath[PATH_MAX];						/* real path to file */
 	char   *my_ini(ini_t *, char *, char *);
+	char   *my_inipath(ini_t *, char *, char *);
 	char   *myname;
 	char   *p1, *p2;
 	char    rbuf[PATH_MAX];
@@ -133,8 +134,8 @@ int main(int argc, char *argv[])
 	rlimit(MAXFILES);								/* limit the number of open files */
 
 	for(i = 0; i < nsect; i++) {
-		p1 = my_ini(inidata, sections[i], "dirname");
-		p2 = my_ini(inidata, sections[i], "pipename");
+		p1 = my_inipath(inidata, sections[i], "dirname");
+		p2 = my_inipath(inidata, sections[i], "pipename");
 
 		if(IS_NULL(p1) || IS_NULL(p2)) {
 			/*

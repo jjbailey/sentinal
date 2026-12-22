@@ -33,13 +33,25 @@ char   *EmptyStr = "";								/* empty string for strndup, etc */
 
 char   *my_ini(ini_t *ini, char *section, char *key)
 {
+	/* value as written */
+
 	char   *p;
-	char   *sp;
-	size_t  len;
 
 	if((p = ini_get(ini, section, key)) == NULL)
 		return (EmptyStr);
 
+	return (p);
+}
+
+char   *my_inipath(ini_t *ini, char *section, char *key)
+{
+	/* path value without one trailing slash, for keys naming a file or directory */
+
+	char   *p;
+	char   *sp;
+	size_t  len;
+
+	p = my_ini(ini, section, key);
 	len = strlen(p);
 
 	if(len > 1) {

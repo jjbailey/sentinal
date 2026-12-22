@@ -153,6 +153,19 @@ f=$(slm sraw "/bin/true $(head -c 9000 /dev/zero | tr '\0' x)")
 "$BIN/sentinal" -f "$f" -v >/dev/null 2>&1
 check "postcmd longer than BUFSIZ in the INI is refused" test $? -ne 0
 
+# a trailing slash is dropped only from path keys
+
+f=$(ini slash "[slash]
+dirname = $T/d/
+template = a.log/
+postcmd = cp %file $T/arch/
+pcrestr = ^a/
+rotatesiz = 1G")
+"$BIN/sentinal" -f "$f" -v >"$T/slash.log" 2>&1
+check "postcmd keeps its trailing slash" grep -Fxq "postcmd   = cp %file $T/arch/" "$T/slash.log"
+check "pcrestr keeps its trailing slash" grep -Fxq "pcrestr   = ^a/" "$T/slash.log"
+check "template drops its trailing slash" grep -Fxq "template  = a.log" "$T/slash.log"
+
 # sections whose dfs/exp thread names collide would share SQLite tables
 
 f=$(ini longsect "[abcdefghijkl1]
