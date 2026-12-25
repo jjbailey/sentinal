@@ -395,7 +395,7 @@ flowchart TB
     d1{ min retention }
     d2{ max retention }
     d3{ dir size limit }
-    d4{ expiration conditions<br>(age and optional size) }
+    d4{ expiration conditions met<br>age and optional size }
     a1[ yes ]
     a2[ no ]
     a3[ yes ]
