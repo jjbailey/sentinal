@@ -25,12 +25,17 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
     database:  name of the sqlite3 database, optional, :memory: or path
                default :memory:
 
+At normal startup, sentinal removes and recreates a configured database file.
+It is temporary scan state, not persistent history; use a dedicated path whose
+contents can be discarded.
+
 ## Section Keys
 
     command:   command line to run
                absolute path, optional, working directory is `dirname`
 
-    dirlimit:  directory size limit, units M = MiB, G = GiB; 0 = unlimited (off)
+    dirlimit:  total size limit for matching files under dirname; size units
+               as described in README.md; 0 = unlimited (off)
                default unlimited
 
     dirname:   thread and `postcmd` working directory, file location
@@ -50,20 +55,20 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                size; default 0/any size
 
     gid:       worker and `postcmd` groupname or gid; groupname
-               root ok, gid 0 not ok
-               default nogroup
+               root ok, gid 0 not ok; default nogroup when sentinal runs as root
 
-    inofree:   percent inodes free for unprivileged users; 0 = no monitor (off)
-               default off
+    inofree:   percent inodes free for unprivileged users on the filesystem
+               containing dirname; 0 = no monitor (off); default off
 
     pcrestr:   perl-compatible regex naming files to manage and,
                with rmdir, empty directories to remove; matches basenames only
                valid perl-compatible regex, required for dfs and exp threads
 
-    pipename:  named pipe/fifo fifo location
+    pipename:  named pipe (FIFO) location
                absolute or relative path, required when `command` is defined
 
-    postcmd:   command to run after the log closes or rotates, %file = filename
+    postcmd:   command run for SLM size/HUP events or after a WRK log closes
+               or rotates; %file = filename
                string passed to bash -c, optional, working directory is `dirname`
                used when `command` is defined (log ingestion) or
                `template` is defined (slm)
@@ -83,18 +88,20 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                independent of expiresiz, retmin, and retmax
                default 0/false
 
-    rotatesiz: wrk and slm threads: rotate size, units M = MiB,
-               G = GiB; 0 = no rotate (off)
+    rotatesiz: wrk and slm threads: rotate size; size units as described in
+               README.md; 0 = no rotate (off)
                default off (no rotate)
 
     subdirs:   option to search subdirectories; true, false
                default 1/true
 
-    symlinks:  follow symlinks; true, false
+    symlinks:  follow symlinks to files during scans; symlinked directories
+               are not followed, and removing a matched symlink removes the
+               link itself; true, false
                default 0/false
 
-    template:  output file name, date(1) sequences %F %Y %m %d %H %M %S %s
-               relative to dirname, required when `command` is defined
+    template:  output file name, date(1) sequences %F %Y %m %d %H %M %S %s;
+               relative to dirname; required for wrk and slm threads
 
     terse:     file removal notification; true = quiet, false =
                record file/directory removal
@@ -104,10 +111,13 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                default 0/false
 
     uid:       worker and `postcmd` username or uid; username
-               root ok, uid 0 not ok
-               default nobody
+               root ok, uid 0 not ok; default nobody when sentinal runs as root
 
-The keys `template` and `pcrestr` are available as postcmd environment variables.
+The `TEMPLATE` and `PCRESTR` environment variables contain the values of the
+`template` and `pcrestr` keys for `command` and `postcmd`.
+
+When sentinal runs as a non-root user, `uid` and `gid` settings are ignored;
+`command` and `postcmd` run as the sentinal process user.
 
 ## Token Expansions
 
