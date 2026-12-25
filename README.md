@@ -228,9 +228,10 @@ line for each section.
 | SLM    | `_slm`      | no `command`; `template`, `postcmd`, and `rotatesiz`         |
 | WRK    | `_wrk`      | `command`, `pipename`, and `template`                        |
 
-`retmin` and `expiresiz` never start a thread alone; they modify DFS and EXP
-threads. `expiresiz` without `expire` does nothing, and sentinal logs a
-warning.
+`retmin` never starts a thread alone; it modifies DFS and EXP threads.
+`expiresiz` never starts a thread alone; it modifies the EXP thread and only
+has an effect when `expire` is set. `expiresiz` without `expire` does nothing,
+and sentinal logs a warning.
 
 #### Diskfree (DFS) Thread
 

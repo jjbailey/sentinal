@@ -45,8 +45,9 @@ is not met. The recommended setup is `root`-owned, mode `0640` or `0644`:
                default unit = D
                default off
 
-    expiresiz: dfs and exp threads: remove file if it exceeds specified size
-               default 0/any size
+    expiresiz: exp thread: size threshold applied with expire; remove a file
+               only when it is both older than expire and larger than this
+               size; default 0/any size
 
     gid:       worker and `postcmd` groupname or gid; groupname
                root ok, gid 0 not ok
