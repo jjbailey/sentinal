@@ -140,32 +140,37 @@ void   *workthread(void *arg)
 			 * application -> FIFO -> sentinal -> IPC pipe -> command -> logfile
 			 */
 
+			/* multithreaded parent: no stdio, _exit() only */
+
 			if(droppriv(&di) == -1) {
-				fprintf(stderr, "%s: can't drop privileges\n", ti->ti_section);
-				SLOWEXIT(EXIT_FAILURE);
+				childerr(ti->ti_section, "can't drop privileges", NULL);
+				CHILDEXIT(EXIT_FAILURE);
 			}
 
 			if(access(ti->ti_dirname, R_OK | W_OK | X_OK) == -1) {
-				fprintf(stderr, "%s: insufficient permissions for %s\n",
-						ti->ti_section, ti->ti_dirname);
-
-				SLOWEXIT(EXIT_FAILURE);
+				childerr(ti->ti_section, "insufficient permissions for", ti->ti_dirname);
+				CHILDEXIT(EXIT_FAILURE);
 			}
 
 			if(chdir(ti->ti_dirname) == -1) {
-				fprintf(stderr, "%s: can't cd to %s\n", ti->ti_section, ti->ti_dirname);
-				SLOWEXIT(EXIT_FAILURE);
+				childerr(ti->ti_section, "can't cd to", ti->ti_dirname);
+				CHILDEXIT(EXIT_FAILURE);
 			}
 
 			close(pipefd[1]);						/* close unused write end */
 			dup2(pipefd[0], STDIN_FILENO);			/* new stdin */
 			close(STDOUT_FILENO);
 
-			if(open(filename, O_WRONLY | O_CREAT, 0644) == -1) {
+			/*
+			 * O_NOFOLLOW: the directory is writable by the configured uid
+			 * O_APPEND: a same-second rotation reuses the name; keep both
+			 */
+
+			if(open(filename, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0644) == -1) {
 				/* shouldn't happen */
 
-				fprintf(stderr, "%s: can't create %s\n", ti->ti_section, ti->ti_filename);
-				SLOWEXIT(EXIT_FAILURE);
+				childerr(ti->ti_section, "can't create", filename);
+				CHILDEXIT(EXIT_FAILURE);
 			} else {
 				/* new stdout -- close parent's and unused fds */
 
@@ -183,7 +188,8 @@ void   *workthread(void *arg)
 				umask(umask(0) | 022);				/* don't set less restrictive */
 				nice(1);
 				execv(ti->ti_path, zargv);
-				exit(EXIT_FAILURE);
+				childerr(ti->ti_section, "can't exec", ti->ti_path);
+				_exit(EXIT_FAILURE);
 			}
 
 		default:
@@ -207,7 +213,14 @@ void   *workthread(void *arg)
 			ti->ti_sig = 0;							/* reset */
 
 			for(;;) {
-				if((n = read(logfd, pipebuf, PIPEBUFSIZ)) <= 0)
+				if((n = read(logfd, pipebuf, PIPEBUFSIZ)) == -1 && errno == EINTR)
+					continue;
+
+				if(n == -1)
+					fprintf(stderr, "%s: read %s: %s\n", ti->ti_section,
+							base(ti->ti_pipename), strerror(errno));
+
+				if(n <= 0)
 					break;
 
 				if(pipewrite(ti, pipebuf, n) == false)
@@ -233,7 +246,10 @@ void   *workthread(void *arg)
 			}
 
 			close(ti->ti_wfd);
-			waitpid(ti->ti_pid, &status, 0);
+
+			while(waitpid(ti->ti_pid, &status, 0) == -1 && errno == EINTR)
+				continue;
+
 			ti->ti_wfd = EOF;						/* done with this file */
 
 			/* if file is empty, write failed, e.g. */
@@ -296,6 +312,8 @@ static bool pipewrite(struct thread_info *ti, char *buf, ssize_t len)
 	return (true);
 }
 
+#define	MKFIFO_NOPRIV	255							/* mkfifo child exit: droppriv failed */
+
 static int fifoopen(struct thread_info *ti)
 {
 	int     fd;
@@ -304,7 +322,7 @@ static int fifoopen(struct thread_info *ti)
 	bool    pflag = false;
 	struct stat stbuf;								/* file status */
 
-	/* create a FIFO. note: this permits symlinks to FIFOs */
+	/* create a FIFO; lstat and O_NOFOLLOW below refuse symlinks */
 
 	if(lstat(ti->ti_pipename, &stbuf) == 0) {		/* found something */
 		if(!S_ISFIFO(stbuf.st_mode)) {
@@ -332,26 +350,35 @@ static int fifoopen(struct thread_info *ti)
 		}
 
 		if(pid == 0) {
+			/* no stdio, _exit() only; mkfifo errno is the exit status */
+
 			if(droppriv(&di) == -1) {
-				fprintf(stderr, "%s: can't drop privileges\n", ti->ti_section);
-				exit(EXIT_FAILURE);
+				childerr(ti->ti_section, "can't drop privileges", NULL);
+				_exit(MKFIFO_NOPRIV);
 			}
 
-			if(mkfifo(ti->ti_pipename, 0600) == -1) {
-				fprintf(stderr, "%s: can't mkfifo %s: %s\n", ti->ti_section,
-						base(ti->ti_pipename), strerror(errno));
+			if(mkfifo(ti->ti_pipename, 0600) == -1)
+				_exit(errno > 0 && errno < MKFIFO_NOPRIV ? errno : EXIT_FAILURE);
 
-				exit(EXIT_FAILURE);
-			}
-
-			exit(EXIT_SUCCESS);
+			_exit(EXIT_SUCCESS);
 		}
 
 		if(pid > 0) {
-			waitpid(pid, &status, 0);
+			while(waitpid(pid, &status, 0) == -1)
+				if(errno != EINTR) {
+					fprintf(stderr, "%s: can't wait for mkfifo: %s\n", ti->ti_section,
+							strerror(errno));
+
+					return (-1);
+				}
+
 			if(!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-				fprintf(stderr, "%s: can't mkfifo %s\n", ti->ti_section,
-						base(ti->ti_pipename));
+				if(WIFEXITED(status) && WEXITSTATUS(status) != MKFIFO_NOPRIV)
+					fprintf(stderr, "%s: can't mkfifo %s: %s\n", ti->ti_section,
+							base(ti->ti_pipename), strerror(WEXITSTATUS(status)));
+				else
+					fprintf(stderr, "%s: can't mkfifo %s\n", ti->ti_section,
+							base(ti->ti_pipename));
 
 				return (-1);
 			}

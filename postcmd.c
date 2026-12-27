@@ -65,7 +65,7 @@ static bool shellquote(char *dst, size_t dstsize, size_t *dstlen, const char *sr
 	return (appendstr(dst, dstsize, dstlen, "'"));
 }
 
-static void expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
+static bool expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
 						  size_t cmdsize)
 {
 	const char *src = ti->ti_postcmd;
@@ -76,35 +76,36 @@ static void expandpostcmd(struct thread_info *ti, char *filename, char *cmd,
 	while(src && *src) {
 		if(strncmp(src, _HOST_TOK, strlen(_HOST_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, utsbuf.nodename))
-				break;
+				return (false);
 			src += strlen(_HOST_TOK);
 		} else if(strncmp(src, _PATH_TOK, strlen(_PATH_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, ti->ti_dirname))
-				break;
+				return (false);
 			src += strlen(_PATH_TOK);
 		} else if(strncmp(src, _FILE_TOK, strlen(_FILE_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, filename))
-				break;
+				return (false);
 			src += strlen(_FILE_TOK);
 		} else if(strncmp(src, _SECT_TOK, strlen(_SECT_TOK)) == 0) {
 			if(!shellquote(cmd, cmdsize, &dstlen, ti->ti_section))
-				break;
+				return (false);
 			src += strlen(_SECT_TOK);
 		} else {
 			if(dstlen >= cmdsize - 1)
-				break;
+				return (false);
 
 			cmd[dstlen++] = *src++;
 			cmd[dstlen] = '\0';
 		}
 	}
+
+	return (true);
 }
 
 int postcmd(struct thread_info *ti, char *filename)
 {
 	char    cmdbuf[BUFSIZ];							/* command var */
 	struct dropinfo di;								/* prepared privilege drop */
-	extern bool dryrun;								/* dry run flag */
 	int     i;
 	int     status;									/* postcmd child exit */
 	pid_t   pid;									/* postcmd pid */
@@ -115,10 +116,22 @@ int postcmd(struct thread_info *ti, char *filename)
 		return (-1);
 	}
 
+	/* postcmd tokens -- values are single-quoted to prevent shell injection */
+
+	if(!expandpostcmd(ti, filename, cmdbuf, BUFSIZ)) {
+		/* never run a truncated command */
+		fprintf(stderr, "%s: postcmd longer than %d bytes after expansion, not run\n",
+				ti->ti_section, BUFSIZ - 1);
+		return (-1);
+	}
+
 	if(!preparedrop(ti, &di)) {
 		fprintf(stderr, "%s: can't look up uid %d\n", ti->ti_section, ti->ti_uid);
 		return (-1);
 	}
+
+	fprintf(stderr, "%s: %s\n", ti->ti_section, cmdbuf);
+	fflush(stderr);
 
 	switch (pid = fork()) {
 
@@ -127,25 +140,20 @@ int postcmd(struct thread_info *ti, char *filename)
 		return (-1);
 
 	case 0:
+		/* child of a multithreaded process: no stdio, _exit() only */
+
 		if(droppriv(&di) == -1) {
-			fprintf(stderr, "%s: can't drop privileges\n", ti->ti_section);
-			exit(EXIT_FAILURE);
+			childerr(ti->ti_section, "can't drop privileges", NULL);
+			_exit(EXIT_FAILURE);
 		}
 
 		if(chdir(ti->ti_dirname) == -1) {
-			fprintf(stderr, "%s: can't cd to %s\n", ti->ti_section, ti->ti_dirname);
-			exit(EXIT_FAILURE);
+			childerr(ti->ti_section, "can't cd to", ti->ti_dirname);
+			_exit(EXIT_FAILURE);
 		}
 
-		/* postcmd tokens -- values are single-quoted to prevent shell injection */
-
-		expandpostcmd(ti, filename, cmdbuf, BUFSIZ);
-
-		fprintf(stderr, "%s: %s\n", ti->ti_section, cmdbuf);
-		fflush(stderr);
-
 		if(dryrun)
-			exit(EXIT_SUCCESS);
+			_exit(EXIT_SUCCESS);
 
 		/* close parent's and unused fds */
 
@@ -163,11 +171,13 @@ int postcmd(struct thread_info *ti, char *filename)
 		umask(umask(0) | 022);						/* don't set less restrictive */
 		nice(1);
 		execl(BASH, "bash", "--noprofile", "--norc", "-c", cmdbuf, NULL);
-		exit(EXIT_FAILURE);
+		childerr(ti->ti_section, "can't exec", BASH);
+		_exit(EXIT_FAILURE);
 
 	default:
-		if(waitpid(pid, &status, 0) == -1)
-			return (-1);
+		while(waitpid(pid, &status, 0) == -1)
+			if(errno != EINTR)
+				return (-1);
 
 		if(ti->ti_truncate && NOT_NULL(filename) && NOT_NULL(ti->ti_task)) {
 			/* slm only */
@@ -175,10 +185,18 @@ int postcmd(struct thread_info *ti, char *filename)
 			tasklen = strlen(ti->ti_task);
 
 			if(tasklen >= strlen(_SLM_THR) &&
-			   strcmp(ti->ti_task + tasklen - strlen(_SLM_THR), _SLM_THR) == 0)
-				if(truncate(filename, (off_t) 0) == -1)
+			   strcmp(ti->ti_task + tasklen - strlen(_SLM_THR), _SLM_THR) == 0) {
+				if(dryrun)
+					fprintf(stderr, "%s: dry run: not truncating %s\n",
+							ti->ti_section, filename);
+				else if(!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+					/* keep the log if post-processing failed */
+					fprintf(stderr, "%s: postcmd failed, not truncating %s\n",
+							ti->ti_section, filename);
+				else if(truncate(filename, (off_t) 0) == -1)
 					fprintf(stderr, "%s: truncate failed: %s: %s\n",
 							ti->ti_section, filename, strerror(errno));
+			}
 		}
 
 		return (WIFEXITED(status) ? WEXITSTATUS(status) : -1);

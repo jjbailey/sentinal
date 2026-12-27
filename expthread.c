@@ -40,7 +40,6 @@ extern pthread_mutex_t dblock;						/* sqlite lock */
 void   *expthread(void *arg)
 {
 	char    ebuf[BUFSIZ];							/* expire buffer */
-	extern bool dryrun;								/* dry run flag */
 	extern sqlite3 *db;								/* db handle */
 	struct thread_info *ti = arg;					/* thread settings */
 	uint32_t nextid = 1;							/* db_id, db_dirid */
@@ -74,7 +73,8 @@ void   *expthread(void *arg)
 
 	if(ti->ti_expire)
 		fprintf(stderr, "%s: monitor file: %s for expiration %s\n",
-				ti->ti_section, ti->ti_pcrestr, convexpire(ti->ti_expire, ebuf));
+				ti->ti_section, ti->ti_pcrestr, convexpire(ti->ti_expire, ebuf,
+														   sizeof(ebuf)));
 
 	if(ti->ti_retmin)
 		fprintf(stderr, "%s: monitor file: %s for retmin %u\n",
@@ -119,7 +119,6 @@ static void process_files(struct thread_info *ti, sqlite3 *db)
 	char   *db_dir;									/* sql data */
 	char   *db_file;								/* sql data */
 	char   *reason;									/* why */
-	extern bool dryrun;								/* dry run flag */
 	int     dfd;									/* dirname fd */
 	int     drcount = 0;							/* dry run count */
 	int     namelen;								/* assembled pathname length */

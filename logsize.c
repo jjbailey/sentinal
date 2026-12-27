@@ -64,9 +64,10 @@ off_t logsize(char *str)
 		return (off_t) n;
 
 	bool    isNsi = (endptr[1] &&
-					 (toupper(endptr[1]) == 'B' || toupper(endptr[1]) == 'F'));
+					 (toupper((unsigned char)endptr[1]) == 'B' ||
+					  toupper((unsigned char)endptr[1]) == 'F'));
 
-	switch (toupper(*endptr)) {
+	switch (toupper((unsigned char)*endptr)) {
 
 	case 'K':
 		mult = isNsi ? ONE_KB : ONE_KiB;

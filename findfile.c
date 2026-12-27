@@ -1,7 +1,7 @@
 /*
  * findfile.c
  * Check dir and possibly subdirs for files matching pcrestr (pcrecmp).
- * Return the number of files matching pcrestr.
+ * Return the number of directory entries, including nonmatching entries.
  *
  * Copyright (c) 2021-2026 jjb
  * All rights reserved.
@@ -38,7 +38,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	sqlite3_stmt *update_dir_stmt = NULL;
 	struct dirent *dp;
 	struct stat st;									/* file status */
-	uint32_t entries = 0;							/* file entries */
+	uint32_t entries = 0;							/* immediate directory entries */
 	uint32_t rowid = *nextid;						/* db_id, db_dirid */
 
 	if((dirp = opendir(dir)) == NULL)
@@ -53,8 +53,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 			return (0);
 		}
 
-		if(!drop_table(ti, db) || !create_table(ti, db) ||
-		   !journal_mode(ti, db) || !sync_commit(ti, db)) {
+		if(!drop_table(ti, db) || !create_table(ti, db)) {
 			closedir(dirp);
 			return (0);
 		}
@@ -83,6 +82,13 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 		*relpath = '\0';
 	} else {
 		size_t  prefix_len = strlen(ti->ti_dirname);
+
+		if(strncmp(dir, ti->ti_dirname, prefix_len) != 0 || dir[prefix_len] != '/') {
+			fprintf(stderr, "%s: %s is outside %s\n", ti->ti_section, dir,
+					ti->ti_dirname);
+			goto cleanup;
+		}
+
 		snprintf(relpath, sizeof(relpath), "%s", dir + prefix_len + 1);
 	}
 
@@ -108,11 +114,25 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	}
 
 	while((dp = readdir(dirp)) != NULL) {
+		bool    matched = false;
+
 		if(MY_DIR(dp->d_name) || MY_PARENT(dp->d_name))
 			continue;
 
+		/* Every entry makes this directory nonempty, even if skipped below. */
+		entries++;
+
+#ifdef _DIRENT_HAVE_D_TYPE
+		/* Reject known regular nonmatches before fetching their metadata. */
+		if(dp->d_type == DT_REG) {
+			if(!namematch(ti, dp->d_name))
+				continue;
+			matched = true;
+		}
+#endif
+
 		if(snprintf(fullpath, sizeof(fullpath),
-					"%s/%s", dir, dp->d_name) >= sizeof(fullpath)) {
+					"%s/%s", dir, dp->d_name) >= (int)sizeof(fullpath)) {
 			fprintf(stderr, "%s: path too long: %s/%s\n", ti->ti_section, dir,
 					dp->d_name);
 
@@ -123,10 +143,8 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 			continue;
 
 		if(S_ISLNK(st.st_mode)) {
-			if(!ti->ti_symlinks) {					/* count this entry */
-				entries++;
+			if(!ti->ti_symlinks)
 				continue;
-			}
 
 			if(stat(fullpath, &st) == -1)
 				continue;
@@ -141,15 +159,13 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 		if(S_ISDIR(st.st_mode)) {					/* next db_dirid */
 			if(ti->ti_subdirs) {
 				(*nextid)++;
-				entries += findfile(ti, false, nextid, fullpath, db);
+				findfile(ti, false, nextid, fullpath, db);
 			}
 
 			continue;
 		}
 
-		entries++;
-
-		if(!S_ISREG(st.st_mode) || !namematch(ti, dp->d_name))
+		if(!S_ISREG(st.st_mode) || (!matched && !namematch(ti, dp->d_name)))
 			continue;
 
 		sqlite3_reset(insert_file_stmt);
@@ -175,7 +191,7 @@ uint32_t findfile(struct thread_info *ti, bool top, uint32_t *nextid,
 	 * we are interested only in empty directories
 	 */
 
-	if(entries == 0) {
+	if(ti->ti_rmdir && entries == 0) {
 		snprintf(stmtbuf, sizeof(stmtbuf), UPDATE_DIR_SQL, ti->ti_task);
 
 		if(sqlite3_prepare_v2(db, stmtbuf, -1, &update_dir_stmt, NULL) == SQLITE_OK) {

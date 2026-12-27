@@ -8,7 +8,7 @@
  * in the root directory of this source tree.
  */
 
-#define	VERSION_STRING	"2.3.1"
+#define	VERSION_STRING	"2.4.0"
 
 #ifndef _STDBOOL_H
 # include <stdbool.h>
@@ -48,6 +48,8 @@
 
 #define	MAXFILES	128								/* max open files */
 
+#include <limits.h>									/* PATH_MAX, same in every file */
+
 #ifndef PATH_MAX
 # define	PATH_MAX	255
 #endif
@@ -65,9 +67,15 @@
 
 #define	FIFOSIZ		(64 << 20)						/* 64MiB, better size for I/O */
 
-#define	NOT_NULL(s)	((s) && *(s))
-#define	IS_NULL(s)	!((s) && *(s))
+static inline bool notnull(const char *s)
+{													/* a function: no -Waddress on arrays */
+	return (s && *s);
+}
+
+#define	NOT_NULL(s)	notnull(s)
+#define	IS_NULL(s)	(!notnull(s))
 #define	SLOWEXIT(code)		{ sleep(5); exit(code); }
+#define	CHILDEXIT(code)		{ sleep(5); _exit(code); }	/* forked child */
 
 /* alternatives to often-used strcmp() */
 
@@ -156,6 +164,8 @@ struct dropinfo {
 	char    di_home[PATH_MAX];						/* pw_dir, for $HOME */
 };
 
+extern bool dryrun;									/* dry run flag */
+
 bool    namematch(struct thread_info *, char *);
 bool    pcrecompile(struct thread_info *);
 bool    pcrematch(struct thread_info *, char *);
@@ -163,17 +173,20 @@ bool    preparedrop(struct thread_info *, struct dropinfo *);
 bool    rmfile(struct thread_info *, const char *, const char *);
 bool    threadtype(struct thread_info *, char *);
 bool    validdbname(char *);
-char   *convexpire(time_t, char *);
+char   *convexpire(time_t, char *, size_t);
 char   *findmnt(char *, char *);
 char   *fullpath(const char *, const char *, char *);
 char   *logname(char *, char *);
 char   *threadname(struct thread_info *, char *);
+void    taskname(char *, const char *, const char *);
 gid_t   verifygid(const char *);
 int     droppriv(struct dropinfo *);
+void    childerr(const char *, const char *, const char *);
 int     openini(char *, char *, char *);
 int     parentsigcheck(sig_atomic_t *);
 int     postcmd(struct thread_info *, char *);
 int     workcmd(int, char **, char **);
+size_t  strdel(char *, const char *, const char *, size_t);
 off_t   logsize(char *);
 size_t  strlcat(char *, const char *, size_t);
 size_t  strlcpy(char *, const char *, size_t);
@@ -200,7 +213,6 @@ bool    drop_table(struct thread_info *, sqlite3 *);
 bool    journal_mode(struct thread_info *, sqlite3 *);
 bool    sqlexec(struct thread_info *, sqlite3 *, char *, char *, ...);
 bool    sync_commit(struct thread_info *, sqlite3 *);
-uint32_t count_dirs(struct thread_info *, sqlite3 *);
 uint32_t count_files(struct thread_info *, sqlite3 *);
 void    process_dirs(struct thread_info *, sqlite3 *);
 

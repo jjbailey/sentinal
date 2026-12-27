@@ -36,6 +36,10 @@ void   *slmthread(void *arg)
 	sig_atomic_t sig_seen = 0;						/* parent signal generation */
 	struct stat stbuf;								/* file status */
 	struct thread_info *ti = arg;					/* thread settings */
+	off_t   size;									/* current file size */
+	off_t   base = 0;								/* size postcmd left behind */
+	dev_t   base_dev = 0;							/* file at base */
+	ino_t   base_ino = 0;
 
 	/*
 	 * this thread requires:
@@ -69,12 +73,33 @@ void   *slmthread(void *arg)
 		if((status = parentsigcheck(&sig_seen)) != 0)
 			ti->ti_sig = status;
 
-		if(ROTATE(ti->ti_rotatesiz, STAT(filename, stbuf), ti->ti_sig)) {
+		/*
+		 * a postcmd that neither truncates nor moves the file leaves it
+		 * oversized; measure growth from that size so the next postcmd
+		 * waits for another rotatesiz bytes instead of every write
+		 */
+
+		size = STAT(filename, stbuf);
+
+		if(size == -1 || stbuf.st_dev != base_dev || stbuf.st_ino != base_ino ||
+		   size < base)
+			base = 0;								/* new or shrunk file */
+
+		if(ROTATE(ti->ti_rotatesiz, size - base, ti->ti_sig)) {
 			/* ti->ti_rotatesiz or signaled to post-process */
 
 			if((status = postcmd(ti, filename)) != 0) {
 				fprintf(stderr, "%s: postcmd exit: %d\n", ti->ti_section, status);
 				sleep(5);							/* be nice */
+			} else if(ti->ti_rotatesiz && stat(filename, &stbuf) == 0 &&
+					  stbuf.st_size > ti->ti_rotatesiz) {
+				base = stbuf.st_size;
+				base_dev = stbuf.st_dev;
+				base_ino = stbuf.st_ino;
+
+				fprintf(stderr,
+						"%s: %s not truncated or moved, next postcmd after %s more\n",
+						ti->ti_section, filename, ti->ti_rotatestr);
 			}
 
 			ti->ti_sig = 0;							/* reset */

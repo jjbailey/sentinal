@@ -55,6 +55,7 @@ int main(int argc, char *argv[])
 	char    inifile[PATH_MAX];						/* ini file name */
 	char    inipath[PATH_MAX];						/* real path to file */
 	char   *my_ini(ini_t *, char *, char *);
+	char   *my_inipath(ini_t *, char *, char *);
 	char   *myname;
 	char   *p1, *p2;
 	char    rbuf[PATH_MAX];
@@ -133,8 +134,8 @@ int main(int argc, char *argv[])
 	rlimit(MAXFILES);								/* limit the number of open files */
 
 	for(i = 0; i < nsect; i++) {
-		p1 = my_ini(inidata, sections[i], "dirname");
-		p2 = my_ini(inidata, sections[i], "pipename");
+		p1 = my_inipath(inidata, sections[i], "dirname");
+		p2 = my_inipath(inidata, sections[i], "pipename");
 
 		if(IS_NULL(p1) || IS_NULL(p2)) {
 			/*
@@ -216,7 +217,14 @@ static void pipeopen(int i)
 		return;
 	}
 
-	newfd = open(pipelist[i].pi_pipename, O_RDONLY | O_NONBLOCK);
+	/* O_NOFOLLOW and fstat: a symlink or file swapped in after lstat */
+
+	newfd = open(pipelist[i].pi_pipename, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+
+	if(newfd != -1 && (fstat(newfd, &st) == -1 || !S_ISFIFO(st.st_mode))) {
+		close(newfd);
+		newfd = -1;
+	}
 
 	if(newfd == -1) {
 		/* keep the existing reader if a replacement open fails */

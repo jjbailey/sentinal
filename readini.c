@@ -40,6 +40,7 @@ extern struct thread_info tinfo[MAXSECT];			/* our threads */
 extern struct utsname utsbuf;						/* for host info */
 
 char   *my_ini(ini_t *, char *, char *);
+char   *my_inipath(ini_t *, char *, char *);
 
 int readini(char *myname, char *inifile)
 {
@@ -82,7 +83,7 @@ int readini(char *myname, char *inifile)
 
 	/* INI global settings */
 
-	p = my_ini(inidata, "global", "pidfile");
+	p = my_inipath(inidata, "global", "pidfile");
 	pidfile = IS_NULL(p) ? NULL : strndup(p, PATH_MAX);
 
 	if(IS_NULL(pidfile) || *pidfile != '/') {
@@ -90,7 +91,7 @@ int readini(char *myname, char *inifile)
 		return (0);
 	}
 
-	p = my_ini(inidata, "global", "database");		/* optional */
+	p = my_inipath(inidata, "global", "database");	/* optional */
 
 	if(IS_NULL(p) || strcmp(p, SQLMEMDB) == 0)
 		strlcpy(database, SQLMEMDB, PATH_MAX);
@@ -133,7 +134,7 @@ int readini(char *myname, char *inifile)
 
 		/* get real path of directory */
 
-		ti->ti_dirname = my_ini(inidata, ti->ti_section, "dirname");
+		ti->ti_dirname = my_inipath(inidata, ti->ti_section, "dirname");
 
 		if(IS_NULL(ti->ti_dirname) || *ti->ti_dirname != '/') {
 			fprintf(stderr, "%s: dirname is null or not absolute: %s\n",
@@ -156,7 +157,7 @@ int readini(char *myname, char *inifile)
 			return (0);
 		}
 
-		ti->ti_mountdir = malloc(PATH_MAX);			/* for findmnt() */
+		ti->ti_mountdir = calloc(1, PATH_MAX);		/* for findmnt() */
 
 		if(ti->ti_mountdir == NULL) {
 			fprintf(stderr, "%s: malloc failed\n", ti->ti_section);
@@ -207,7 +208,7 @@ int readini(char *myname, char *inifile)
 		 * pipe might not exist, or it might not be in dirname
 		 */
 
-		ti->ti_pipename = my_ini(inidata, ti->ti_section, "pipename");
+		ti->ti_pipename = my_inipath(inidata, ti->ti_section, "pipename");
 
 		if(NOT_NULL(ti->ti_pipename)) {
 			if(strstr(ti->ti_pipename, "..")) {
@@ -234,7 +235,7 @@ int readini(char *myname, char *inifile)
 		}
 
 		memset(ti->ti_template, '\0', BUFSIZ);
-		p = my_ini(inidata, ti->ti_section, "template");
+		p = my_inipath(inidata, ti->ti_section, "template");
 
 		if(NOT_NULL(p))
 			strlcpy(ti->ti_template, base(p), PATH_MAX);
@@ -286,8 +287,11 @@ int readini(char *myname, char *inifile)
 		memset(ti->ti_postcmd, '\0', BUFSIZ);
 		p = my_ini(inidata, ti->ti_section, "postcmd");
 
-		if(NOT_NULL(p))
-			strlcpy(ti->ti_postcmd, p, BUFSIZ);
+		if(NOT_NULL(p) && strlcpy(ti->ti_postcmd, p, BUFSIZ) >= BUFSIZ) {
+			fprintf(stderr, "%s: postcmd longer than %d bytes\n", ti->ti_section,
+					BUFSIZ - 1);
+			return (0);
+		}
 	}
 
 	return (nsect);

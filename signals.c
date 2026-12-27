@@ -36,6 +36,13 @@ void parentsignals(void)
 	struct sigaction sasigchld;						/* let threads reap their own children */
 	struct sigaction sasigsegv;						/* don't catch or reject */
 	struct sigaction sasigstp;						/* for testing */
+	struct sigaction safatal;						/* default action: terminate, core */
+
+	/*
+	 * a handler that returns from a hardware fault re-runs the faulting
+	 * instruction forever, and abort() should not depend on glibc re-raising
+	 */
+	int     fatal[] = { SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSYS, SIGTRAP };
 
 	memset(&saparent, 0, sizeof(saparent));
 	saparent.sa_handler = sigparent;
@@ -65,6 +72,13 @@ void parentsignals(void)
 	sigaction(SIGCHLD, &sasigchld, NULL);
 	sigaction(SIGSEGV, &sasigsegv, NULL);
 	sigaction(SIGTSTP, &sasigstp, NULL);
+
+	memset(&safatal, 0, sizeof(safatal));
+	safatal.sa_handler = SIG_DFL;
+	sigemptyset(&safatal.sa_mask);
+
+	for(i = 0; i < (int)(sizeof(fatal) / sizeof(fatal[0])); i++)
+		sigaction(fatal[i], &safatal, NULL);
 }
 
 int parentsigcheck(sig_atomic_t *seen)

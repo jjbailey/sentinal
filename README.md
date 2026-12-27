@@ -8,12 +8,13 @@ an adjunct or an alternative to logrotate.
 
 **Monitoring and management capabilities:**
 
-- Available filesystem disk space by percentage
-- Available filesystem inode usage by percentage or count
-- Expire files by size, age, or retention settings
-- Inodes by age or retention settings
+- Available filesystem blocks and inodes by percentage
+- Free blocks and inodes by removing the oldest matching files, subject to
+  `retmin`
+- Expire files by age, with an optional size threshold, and enforce file-count
+  or directory-size limits
 - Log ingestion, processing, and rotation
-- Monitor and process log files when they reach a given size
+- Monitor and process log files when they exceed a size threshold
 
 Additional documentation lives in `README.d/`:
 `README.d/README.inifile.md` covers key semantics and token expansion,
@@ -40,7 +41,8 @@ and `README.d/README.pcretest.md` includes PCRE examples.
 This example keeps `/var/log/myapp` from growing without bound: it removes
 files older than 14 days, but always keeps at least the 3 newest.
 
-1. Build and install (see [Build and Install](#build-and-install)).
+1. Build and install, including the example systemd unit with `make systemd`
+   (see [Build and Install](#build-and-install)).
 2. Create `/opt/sentinal/etc/myapp.ini`:
 
    ```ini
@@ -76,6 +78,9 @@ files older than 14 days, but always keeps at least the 3 newest.
 
    ```shell
    # /opt/sentinal/bin/sentinal -f myapp.ini -D
+   # edit /etc/systemd/system/sentinal.service so ExecStart uses myapp.ini
+   # and User=root (this example writes its pidfile under /run)
+   # systemctl daemon-reload
    # systemctl enable --now sentinal
    ```
 
@@ -125,7 +130,9 @@ definition. The database name can be `:memory:`, or a pathname of a disk file.
 Section names must be unique in the INI file. For valid SQLite table names,
 start them with a letter and use only alphanumeric or underscore characters.
 For untruncated thread names and split-section output, keep section names to
-11 characters or fewer.
+11 characters or fewer. `dfs` and `exp` threads also name their SQLite tables
+from the first 11 characters, so sentinal refuses to start if two sections
+running the same thread type match there, ignoring case.
 
 **\[global\]**
 
@@ -133,17 +140,23 @@ For untruncated thread names and split-section output, keep section names to
 - `database`: name of the SQLite3 database, `:memory:` or file path,
   default `:memory:`
 
+At normal startup, sentinal removes and recreates a configured database file.
+It is temporary scan state, not persistent history; use a dedicated path whose
+contents can be discarded.
+
 **\[section\]**
 
-- `command`: command to run, absolute path
+- `command`: command to run, absolute path; arguments are split on spaces,
+  and quoting is not supported
 - `dirname`: thread and postcmd working directory, absolute path, required
-- `dirlimit`: maximum total size of matching files in a directory,
+- `dirlimit`: maximum total size of matching files under `dirname`,
   binary (KiB) or decimal (KB) units, 0 = no max (off)
 - `subdirs`: option to search subdirectories for matching files (true)
 - `pipename`: named pipe/fifo file, full path or relative to dirname
 - `template`: output file name, date(1) sequences %F %Y %m %d %H %M %S %s
 - `pcrestr`: perl-compatible regex naming files to manage; matches anywhere
-  in the file name unless anchored with `^` or `$`
+  in the file name unless anchored with `^` or `$`; names starting with `.`
+  (hidden files) never match
 - `uid`: username or uid for command/postcmd, default = nobody
 - `gid`: groupname or gid for command/postcmd, default = nogroup
 - `rotatesiz`: size in binary or decimal units, 0 = no rotate
@@ -157,16 +170,17 @@ For untruncated thread names and split-section output, keep section names to
 - `terse`: option to record or suppress file removal notices (false)
 - `rmdir`: option to remove empty directories (false)
 - `symlinks`: option to follow symlinks to files (false)
-- `postcmd`: command to run after log closes or rotates;
+- `postcmd`: command run for SLM size/HUP events or after a WRK log closes or rotates;
   tokens: `%file`, `%host`, `%path`, `%sect`
-- `truncate`: option to truncate slm-managed files (false)
+- `truncate`: option to truncate slm-managed files after `postcmd` exits 0
+  (false); never in a dry run
 
 Flags (`subdirs`, `terse`, `rmdir`, `symlinks`, `truncate`) accept `true` or `1`
 for on; anything else is off.
 
 #### Sizes and Counts
 
-Sizes in bytes or files may be given in binary (IEC) units {K,M,G,T}i{B,F} or decimal (SI) units {K,M,G,T}{B,F},
+Sizes in bytes or files may be given in binary (IEC) units {K,M,G,T,P,E}i{B,F} or decimal (SI) units {K,M,G,T,P,E}{B,F},
 or no units (literal value). Examples,
 1KB = 1000 bytes, 1K or 1KiB = 1024 bytes.
 1MF = 1000000 files, 1M or 1MiF = 1048576 files.
@@ -212,8 +226,8 @@ two months.
 
 sentinal decides what to do with each section from the keys it contains. One
 section can start several threads. For example, a section with `command`,
-`pipename`, `template`, and `retmax` starts both a log-ingestion thread and a
-file-expiration thread. Run `sentinal -f file.ini -v` to see the `# threads`
+`pipename`, `template`, `pcrestr`, and `retmax` starts both a log-ingestion
+thread and a file-expiration thread. Run `sentinal -f file.ini -v` to see the `# threads`
 line for each section.
 
 | Thread | Name suffix | Starts when the section has                                  |
@@ -223,9 +237,10 @@ line for each section.
 | SLM    | `_slm`      | no `command`; `template`, `postcmd`, and `rotatesiz`         |
 | WRK    | `_wrk`      | `command`, `pipename`, and `template`                        |
 
-`retmin` and `expiresiz` never start a thread alone; they modify DFS and EXP
-threads. `expiresiz` without `expire` does nothing, and sentinal logs a
-warning.
+`retmin` never starts a thread alone; it modifies DFS and EXP threads.
+`expiresiz` never starts a thread alone; it modifies the EXP thread and only
+has an effect when `expire` is set. `expiresiz` without `expire` does nothing,
+and sentinal logs a warning.
 
 #### Diskfree (DFS) Thread
 
@@ -277,7 +292,8 @@ a WRK section to also clean up the logs it creates.
 ### Key Behavior
 
 - If `command` is set, `template` must be set.
-- If `rotatesiz` is set, rotate the file after it reaches the specified size.
+- If `rotatesiz` is set, rotate the file after it grows beyond the specified
+  size threshold. The file can exceed the threshold before sentinal checks it.
 - If `expiresiz` is set, remove files larger than the specified size
   at expiration time.
 - If `diskfree` is set, create a thread to discard the oldest files
@@ -290,7 +306,8 @@ a WRK section to also clean up the logs it creates.
   If `retmax` is less than `retmin`, sentinal logs a warning and sets
   `retmax` to 0 (off) so that nothing is lost.
 - If `postcmd` is specified, the value is passed as a command to
-  `bash -c` after the file closes or rotates. (Optional.)
+  `bash -c` for SLM size/HUP events or after a WRK log closes or rotates.
+  (Optional.)
 
 #### Precedence of Keys
 
@@ -335,11 +352,13 @@ retmin    = 5
 pcrestr   = ^console
 ```
 
-The free-space figure is for unprivileged users and is measured on the
-filesystem that holds `dirname`, but only files matching `pcrestr` are removed.
+The free-space and inode figures are for unprivileged users and are measured
+on the filesystem that holds `dirname`, but only matching files under
+`dirname` are removed.
 
-**Inode example:** To keep 10% of inodes free in a directory of many small
-files, removing the oldest first and keeping at least 100:
+**Inode example:** To keep 10% of inodes free on the filesystem containing a
+directory of many small files, removing the oldest matching files first and
+keeping at least 100:
 
 ```ini
 [global]
@@ -356,8 +375,9 @@ rmdir     = true
 
 ### File Expiration
 
-sentinal can remove files when they meet one or more of the following
-constraints: `retmin`, `retmax`, `expire`, `expiresiz`, `dirlimit`.
+The EXP thread removes files to enforce `retmax` or `dirlimit`, or to expire
+files by age using `expire` and its optional `expiresiz` threshold. `retmin`
+sets a floor that protects the newest matching files from removal.
 
 The combinations of `expire` and `expiresiz` settings affect
 expiration behavior. If:
@@ -375,7 +395,7 @@ flowchart TB
     d1{ min retention }
     d2{ max retention }
     d3{ dir size limit }
-    d4{ expiration time<br>or size }
+    d4{ expiration conditions met<br>age and optional size }
     a1[ yes ]
     a2[ no ]
     a3[ yes ]
@@ -456,15 +476,23 @@ retmin    = 3
 
 ### Simple Log Monitor
 
-sentinal, using inotify, can monitor and process logs when they reach
-a specified size. A sentinal section for SLM must **not** set
+sentinal, using inotify, can monitor and process logs when they exceed
+a specified size threshold. A sentinal section for SLM must **not** set
 `command`. The keys `template`, `postcmd`, and `rotatesiz` must be set.
+
+`postcmd` should move the file (as logrotate does), or set `truncate` so
+sentinal empties it after `postcmd` exits 0. If the file is left in place
+and still over `rotatesiz`, sentinal logs a notice and runs `postcmd` again
+only after the file grows by another `rotatesiz`. After a failed `postcmd`,
+sentinal waits 5 seconds before monitoring resumes. If the file remains
+oversized, it tries again after a later file change or when the inotify wait
+times out; the file is not truncated.
 
 ```mermaid
 flowchart TB
     s1[ read rotatesiz, postcmd ]
     s2[ check size ]
-    d1{ size reached }
+    d1{ size threshold exceeded }
     a1[ yes ]
     a2[ no ]
     s3[ run postcmd ]
@@ -519,8 +547,8 @@ template  = chattyapp.log
 
 ### Logfile Ingestion and Processing
 
-sentinal can ingest and process logs, rotate them on demand or when they reach a
-specified size, and optionally post-process logs after rotation. For logfile processing,
+sentinal can ingest and process logs, rotate them on demand or when they exceed a
+specified size threshold, and optionally post-process logs after rotation. For logfile processing,
 replace the application's logfile with a FIFO, and set sentinal to read from it.
 
 ```mermaid
@@ -538,23 +566,26 @@ sequenceDiagram
 
 Setup, in order:
 
-1. Create the FIFO where the application expects its logfile. The application's
-   user must be able to write to it, and sentinal's `uid`/`gid` must be able to
-   read it:
+1. Create the FIFO where the application expects its logfile. The application
+   must be able to write to it, and the sentinal process must be able to open
+   it for reading. If sentinal runs as a non-root user, run it as the
+   application user because non-root sentinal ignores the `uid`/`gid` settings:
 
    ```shell
    # mkfifo -m 0600 /var/log/example.log
    # chown appowner:appgroup /var/log/example.log
    ```
 
-   If the application's user differs from the user running `command`, adjust
-   the owner and mode accordingly. The key `pipename` is relative to `dirname`
-   unless it is an absolute path.
+   When sentinal runs as root, it sets the FIFO owner to the configured
+   `uid`/`gid` and its mode to `0600`; the writer must be that user. Run
+   `sentinalpipe` with permission to open the FIFOs as well. The key `pipename`
+   is relative to `dirname` unless it is an absolute path.
 
 2. Add the section below to a complete INI file (a `[global]` section is
    required).
 3. If the writer must keep the FIFO open across sentinal restarts, also run
-   `sentinalpipe -f` with the same INI file so a reader always exists. See
+   `sentinalpipe -f` with the same INI file. It keeps read descriptors open for
+   existing FIFOs it can access and retries discovery once per minute. See
    `README.d/README.fifo`.
 4. Start sentinal before, or together with, the application. A writer blocks
    when nothing is reading the FIFO.
@@ -562,7 +593,7 @@ Setup, in order:
 The examples show the per-section stanza only.
 
 For example, this configuration connects the `dd` program to `example.log` for log
-ingestion, rotates the log when it reaches 5GiB in size, compresses each
+ingestion, rotates the log when it exceeds 5GiB in size, compresses each
 rotated log, and removes compressed logs after 30 days while keeping the
 newest ten:
 
@@ -583,7 +614,7 @@ retmin    = 10
 
 This example does the same as above, but with inline compression
 (no intermediate files), and rotates the compressed log when it
-reaches 1GiB in size:
+exceeds 1GiB in size:
 
 ```ini
 [example]
@@ -655,18 +686,22 @@ per INI file, since each INI file runs one sentinal process (and needs its own
 - Running sentinal as root is likely necessary when a single sentinal
   instance monitors several different applications.
 - When unspecified, the user and group IDs are set to `nobody` and `nogroup`.
+- A numeric `uid` or `gid` of 0 is treated as unspecified (`nobody`/`nogroup`);
+  to run `command` or `postcmd` as root, name it: `uid = root`.
+- When sentinal itself does not run as root, `uid` and `gid` are ignored and
+  `command` and `postcmd` run as the calling user.
 - The user running sentinal must be able to read `dirname` and remove files
-  from it; `command` and `postcmd` run as `uid`/`gid` and must be able to write
-  there.
+  from it. The worker `command` must be able to read, write, and search it;
+  `postcmd` needs the permissions required for the operation it performs.
 
 ### Exported Environment Variables
 
-sentinal exports the following variables to `command` and `postcmd`:
+`command` and `postcmd` run with `dirname` as their working directory.
+sentinal sets the following environment variables for them:
 
 - `HOME`: home of uid, default `/tmp`
 - `PATH`: `/usr/bin:/usr/sbin:/bin`
 - `SHELL`: `/bin/bash`
-- `PWD`: `dirname` value from INI file (set implicitly via `chdir`)
 - `TEMPLATE`: `template` value from INI file
 - `PCRESTR`: `pcrestr` value from INI file
 
@@ -784,7 +819,8 @@ is slightly stricter than "80% used" in `Use%`.
 ### pcrefind and pcretest
 
 sentinal matches `pcrestr` against the file **name** only (not the directory
-path) and does not anchor the pattern unless you do. Check a pattern before
+path). With `rmdir = true`, it also matches empty directory basenames.
+It does not anchor the pattern unless you do. Check a pattern before
 you rely on it:
 
 ```shell
@@ -873,19 +909,24 @@ Examples of on-demand log rotation:
 # kill -HUP $(cat /path/to/pidfile)
 ```
 
+`SIGHUP` rotates each `wrk` log and runs `postcmd` for each `slm` file,
+whatever its size. A `wrk` thread notices the signal when the next data
+arrives from its FIFO; an `slm` thread when its file next changes, or
+within 2 minutes. `SIGINT` and `SIGTERM` stop sentinal.
+
 ## Troubleshooting
 
-| Symptom                                     | Likely cause and fix                                                                                                     |
-| :------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
-| sentinal exits immediately, INI error       | INI file is a symlink, not owned by root or the running user, or writable by group/other. Fix with `chown`/`chmod 0644`. |
-| `can't create pidfile or pidfile is in use` | Another instance uses the same INI/`pidfile`, or the service user cannot write the `pidfile` directory.                  |
-| Section starts no threads                   | Run with `-v`. Check the `# threads` line against the thread table; a missing `pcrestr` or `rotatesiz` is typical.       |
-| Files are not removed                       | `pcrestr` does not match (test with `pcrefind`/`pcretest`), `retmin` or `retmax` is protecting them, or `-D` is set.     |
-| `expiresiz` has no effect                   | `expire` is unset. `expiresiz` only works together with `expire`.                                                        |
-| Files vanish sooner than expected           | `expire = 5m` is five minutes; use `5M` for months. Check `diskfree`/`inofree` thresholds too.                           |
-| Application hangs when logging              | The FIFO has no reader. Start sentinal first, or run `sentinalpipe` to hold the pipe open.                               |
-| `command` or `postcmd` fails to write       | `uid`/`gid` default to `nobody`/`nogroup` and lack write access to `dirname`. Set them to the application's user.        |
-| dfs notice: `recommend setting retmin`      | Add `retmin` so a low-space event cannot remove every matching file.                                                     |
+| Symptom                                     | Likely cause and fix                                                                                                                                      |
+| :------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sentinal exits immediately, INI error       | INI file is a symlink, not owned by root or the running user, or writable by group/other. Fix with `chown`/`chmod 0644`.                                  |
+| `can't create pidfile or pidfile is in use` | Another instance uses the same INI/`pidfile`, or the service user cannot write the `pidfile` directory.                                                   |
+| Section starts no threads                   | Run with `-v`. Check the `# threads` line against the thread table; a missing `pcrestr` or `rotatesiz` is typical.                                        |
+| Files are not removed                       | `pcrestr` does not match (test with `pcrefind`/`pcretest`), `retmin` or `retmax` is protecting them, or `-D` is set.                                      |
+| `expiresiz` has no effect                   | `expire` is unset. `expiresiz` only works together with `expire`.                                                                                         |
+| Files vanish sooner than expected           | `expire = 5m` is five minutes; use `5M` for months. Check `diskfree`/`inofree` thresholds too.                                                            |
+| Application hangs when logging              | The FIFO has no reader. Start sentinal first, or run `sentinalpipe` to hold the pipe open.                                                                |
+| `command` fails to write                    | The effective user lacks write access to `dirname`. As root, set `uid`/`gid` to a suitable account; as non-root, sentinal runs the command as its caller. |
+| dfs notice: `recommend setting retmin`      | Add `retmin` so a low-space event cannot remove every matching file.                                                                                      |
 
 To test a regular expression before using it, run `pcrefind` and `pcretest`
 (see `README.d/README.pcretest.md`).
@@ -893,25 +934,33 @@ To test a regular expression before using it, run `pcrefind` and `pcretest`
 ## Notes
 
 - Linux processes writing to pipes block when processes are not
-  reading from them. systemd manages sentinal to ensure sentinal is
-  always running. See `README.d/README.fifo` for additional information about
-  FIFO behavior.
-- The default pipe size in Linux is either 64KB or 1MB. sentinal
-  increases its pipe sizes on 2.6.35 and newer kernels to 64MiB.
-  Consider this a tuning parameter that can affect performance.
+  reading from them. The example systemd unit restarts sentinal after failures.
+  See `README.d/README.fifo` for additional information about FIFO behavior.
+- The default pipe size in Linux depends on the kernel and system limits.
+  sentinal attempts to set the FIFO buffer size to 64MiB on kernels that
+  support `F_SETPIPE_SZ`; kernel limits may prevent that request. This setting
+  can affect performance.
 - In the inline compression example, `zstd` can be changed to a
   different program, e.g., `gzip` or `(p)bzip2`, though they are
   slower and may impact the performance of the writer application.
-- For inode management, sentinal counts inodes in `dirname`, not
-  inodes in the filesystem.
+- For inode management, sentinal monitors available inodes on the filesystem
+  containing `dirname`; only matching files under `dirname` are candidates
+  for removal.
 - sentinal reports free space for unprivileged users, which may be
   less than privileged users' values reported by disk utility programs.
 - The `rotatesiz` key represents bytes written to disk. When `command`
   is a compression program, log rotation occurs after sentinal writes
   `rotatesiz` bytes post-compression. If `rotatesiz` is unset or zero,
   the thread requires manual or cron-based log rotation.
-- sentinal removes empty directories within `dirname` when `rmdir` is
-  true. To preserve a single directory, create a file in the directory
+- sentinal removes empty directories within `dirname` whose basenames match
+  `pcrestr` when `rmdir` is true. When `expire` is set, the directory's current
+  modification time must also be older than that interval. Creating or removing
+  entries updates directory mtime, giving newly created or recently emptied
+  scratch directories a grace period. Without `expire`, there is no age
+  requirement. This reduces races with directory users but does not guarantee
+  that an old empty directory is unused. Empty-directory cleanup is independent
+  of `expiresiz`, `retmin`, and `retmax`; `dirname` itself is preserved.
+  To preserve a single directory, create a file in the directory
   with a file name that does not match `pcrestr`, for example,
   `.persist`.
 - sentinal does not descend into directories in other filesystems,

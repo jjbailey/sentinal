@@ -109,7 +109,7 @@ void debug_verbose(struct thread_info *ti)
 	DPRINTSTR(stdout, "dirlimit  = %s\n", ti->ti_dirlimstr);
 	DPRINTNUM(stdout, "diskfree  = %.2f\n", ti->ti_diskfree);
 	DPRINTSTR(stdout, "expiresiz = %s\n", ti->ti_expirestr);
-	DPRINTSTR(stdout, "expire    = %s\n", convexpire(ti->ti_expire, ebuf));
+	DPRINTSTR(stdout, "expire    = %s\n", convexpire(ti->ti_expire, ebuf, sizeof(ebuf)));
 	DPRINTNUM(stdout, "uid       = %d\n", ti->ti_uid);
 	DPRINTNUM(stdout, "gid       = %d\n", ti->ti_gid);
 	DPRINTNUM(stdout, "inofree   = %.2f\n", ti->ti_inofree);
@@ -148,7 +148,6 @@ void debug_split(struct thread_info *ti, ini_t *inidata)
 	char    pstbuf[BUFSIZ];							/* for copy of postcmd */
 	char    secbuf[BUFSIZ];							/* for copy of ti->ti_section */
 	int     tt;
-	size_t  strdel(char *, const char *, char *, size_t);
 
 	char   *command = my_ini(inidata, ti->ti_section, "command");
 	char   *dirlimit = my_ini(inidata, ti->ti_section, "dirlimit");

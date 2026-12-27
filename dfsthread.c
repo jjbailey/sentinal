@@ -53,7 +53,6 @@ void   *dfsthread(void *arg)
 	bool    prev_lowres = false;					/* from prior loop */
 	bool    recovered = false;						/* previous run was low */
 	bool    runreport = true;						/* for resource_report */
-	extern bool dryrun;								/* dry run flag */
 	extern sqlite3 *db;								/* db handle */
 	float   pc_bfree = 0;							/* blocks free */
 	float   pc_ffree = 0;							/* files free */
@@ -84,7 +83,12 @@ void   *dfsthread(void *arg)
 
 	pthread_setname_np(pthread_self(), ti->ti_task);
 
-	findmnt(ti->ti_dirname, ti->ti_mountdir);		/* actual mountpoint */
+	if(findmnt(ti->ti_dirname, ti->ti_mountdir) == NULL) {	/* actual mountpoint */
+		/* statvfs on any path reports its filesystem */
+		fprintf(stderr, "%s: can't find mountpoint, using %s\n", ti->ti_section,
+				ti->ti_dirname);
+		strlcpy(ti->ti_mountdir, ti->ti_dirname, PATH_MAX);
+	}
 	memset(&svbuf, '\0', sizeof(svbuf));
 
 	if(statvfs(ti->ti_mountdir, &svbuf) == -1) {
@@ -231,7 +235,6 @@ static bool process_files(struct thread_info *ti, sqlite3 *db)
 	char   *db_file;								/* sql data */
 	char    filename[PATH_MAX];						/* full pathname */
 	char    stmt[BUFSIZ];							/* statement buffer */
-	extern bool dryrun;								/* dry run flag */
 	float   pc_bfree = 0;							/* blocks free */
 	float   pc_ffree = 0;							/* files free */
 	int     dfd;									/* dirname fd */

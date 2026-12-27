@@ -23,8 +23,10 @@ char   *findmnt(char *dir, char *mountdir)
 	char   *mp;
 	struct mntent *fs;
 
-	if(IS_NULL(dir) || realpath(dir, mountdir) == NULL)
+	if(IS_NULL(dir) || realpath(dir, mountdir) == NULL) {
+		*mountdir = '\0';							/* realpath may leave a partial path */
 		return (NULL);
+	}
 
 	if((fp = setmntent("/etc/mtab", "r")) == NULL)
 		return (NULL);

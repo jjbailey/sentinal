@@ -6,7 +6,7 @@
 # This source code is licensed under the MIT license found
 # in the root directory of this source tree.
 
-WARNINGS := -Wno-unused-result -Wunused-variable -Wunused-but-set-variable
+WARNINGS := -Wall -Wextra -Wno-unused-result
 
 CC := gcc
 CFLAGS := -O2 -fstack-protector-strong -pthread $(WARNINGS)
@@ -65,7 +65,7 @@ $(PCRESO): pcre2.c
 	$(CC) -shared -o $@ -fPIC -W -Werror $^ $(PCRELIB)
 
 # Header dependencies (can be replaced by auto dependencies)
-$(SENOBJS) $(SPMOBJS) $(PCTOBJS): sentinal.h basename.h ini.h
+$(SENOBJS) $(SPMOBJS) $(PCFOBJS) $(PCTOBJS) $(DFOBJS): sentinal.h basename.h ini.h
 
 install: all
 	mkdir -p $(SEN_HOME) $(SEN_BIN) $(SEN_ETC) $(SEN_DOC) $(PCRE_DIR)
